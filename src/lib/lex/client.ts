@@ -16,6 +16,9 @@ export type SearchParams = {
   body_id?: number;
   status?: "Y" | "R" | "N";
   lang?: number;
+  /** дата принятия, формат ДД.ММ.ГГГГ (подтверждено на живом сайте; ISO-формат даёт 404) */
+  from?: string;
+  to?: string;
 };
 
 /** Поиск по национальному законодательству (раздел nat), первая страница выдачи (20 строк). */
@@ -30,6 +33,8 @@ export async function searchActs(p: SearchParams): Promise<{ total: number | nul
   if (p.body_id) q.set("body_id", String(p.body_id));
   if (p.status) q.set("status", p.status);
   if (p.lang) q.set("lang", String(p.lang));
+  if (p.from) q.set("from", p.from);
+  if (p.to) q.set("to", p.to);
   const r = await lexGet(`/ru/search/nat?${q.toString()}`);
   if (r.status !== 200) throw new Error(`Поиск lex.uz вернул HTTP ${r.status}`);
   return parseSearch(r.body);

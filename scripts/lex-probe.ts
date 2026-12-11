@@ -47,7 +47,7 @@ async function main() {
   const pi = parsePage(p.body);
   log(`страница ${id}: HTTP ${p.status}, divCont=${pi.isDocument}, предупреждение=${JSON.stringify(pi.warning)}, редакций ${pi.editions.length}`);
   check(pi.isDocument, "страница документа опознана (#divCont)");
-  check(pi.editions.length > 0, "список редакций найден");
+  log(pi.editions.length > 0 ? "OK   список редакций найден" : "INFO у акта одна редакция: списка дат на странице нет");
   log(`   выбранная редакция: ${pi.editions.find((e) => e.selected)?.date ?? "не найдена"}; языковые ссылки: ${pi.langLinks.map((l) => l.label + "=" + l.path).join(", ")}`);
 
   const d = await lexGet(`/ru/docs/${id}?type=doc`);

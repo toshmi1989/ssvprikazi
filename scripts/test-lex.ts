@@ -35,7 +35,14 @@ const server = http.createServer((req, res) => {
 
   if (u.pathname === "/ru/search/nat") {
     const n = u.searchParams.get("actnum");
-    if (n === "477") return send(200, search(row("6612635", "Об аттестации", "y") + row("6612637", "Об аттестации (рус)", "y")));
+    if (n === "477") {
+      const good = row("6612635", "Об аттестации", "y").replace("x</div>", "от 18.09.2023 г. № 477</div>") + row("6612637", "Об аттестации (рус)", "y").replace("x</div>", "от 18.09.2023 г. № 477</div>");
+      if (u.searchParams.get("from") === "18.09.2023") return send(200, search(good));
+      if (u.searchParams.get("from")) return send(200, search(""));
+      let junk = "";
+      for (let i = 0; i < 15; i++) junk += row(String(9000 + i), "Другой акт", "y").replace("x</div>", "от 05.05.2019 г. № 477</div>");
+      return send(200, search(junk + good)); // нужный акт — после 15 чужих
+    }
     if (n === "31") return send(200, search(row("8000001", "Об утверждении перечня", "r")));
     if (n === "3600" && u.searchParams.get("regnummj")) return send(200, search(row("8000001", "Об утверждении перечня", "r")));
     if (n === "flaky") { if (flaky++ < 1) return send(503, "busy"); return send(200, search(row("1", "ok", "y"))); }
@@ -43,6 +50,8 @@ const server = http.createServer((req, res) => {
   }
   const m = /^\/ru\/actinfo\/card1\/(\d+)$/.exec(u.pathname);
   if (m) {
+    if (+m[1] >= 9000 && +m[1] < 9100)
+      return send(200, card("Действующий", cell("Другой орган", "Министр", "05.05.2019", "477", "г. Ташкент")));
     if (m[1] === "6612635" || m[1] === "6612637")
       return send(200, card("Действующий", cell("Кабинет Министров", "Премьер-министр А. Арипов", "18.09.2023", "477", "г. Ташкент")));
     if (m[1] === "8000001")
@@ -51,6 +60,12 @@ const server = http.createServer((req, res) => {
   }
   if (u.pathname === "/ru/docs/8000001" && u.searchParams.get("type") === "doc") {
     return send(200, `<body><div id="divCont"><div class="ACT_TEXT"><div name="111" id="111">1. Текст.</div></div></div></body>`);
+  }
+  if (u.pathname === "/ru/docs/6612635") {
+    return send(200, `<html><body><div class="dropdown-menu lx_date_ddm" id="lx_var_t">
+      <div class="dropdown-menu__item lx_date_link">22.01.2027</div>
+      <div class="dropdown-menu__item lx_date_selected stopProp">16.09.2026</div>
+      <div class="dropdown-menu__item lx_date_link">20.09.2023</div></div><div id="divCont"></div></body></html>`);
   }
   if (u.pathname === "/ru/docs/8000001") {
     return send(200, `<html><body><div class="act_warning">Акт утратил силу 26.02.2026</div>
@@ -71,7 +86,7 @@ async function main() {
 
   // поиск и разбор выдачи
   const s = await searchActs({ actnum: "477" });
-  assert.equal(s.total, 1); assert.equal(s.rows.length, 2); assert.equal(s.rows[0].state, "in_force");
+  assert.equal(s.total, 1); assert.equal(s.rows.length, 17); assert.equal(s.rows[0].state, "in_force");
   const lost = await searchActs({ actnum: "31" });
   assert.equal(lost.rows[0].state, "lost_force");
 
@@ -93,6 +108,11 @@ async function main() {
   // проверка ссылок
   const v1 = await verifyReference({ raw: "ВМ 18.09.2023 № 477", number: "477", date: "18.09.2023" });
   assert.equal(v1.verdict, "in_force"); assert.equal(v1.lex_id, "6612635");
+  assert.match(v1.detail, /действующая редакция от 16\.09\.2026/); assert.match(v1.detail, /22\.01\.2027/);
+  assert.ok(hits.some((h) => h.includes("from=18.09.2023")), "поиск должен идти с фильтром по дате");
+  // без даты: нужный акт стоит за 15 чужими, но ранжирование по «extra» и номеру его находит
+  const v1b = await verifyReference({ raw: "№ 477 от 18.09.2023", number: "477" , date: undefined });
+  assert.equal(v1b.verdict, "ambiguous"); assert.match(v1b.detail, /Укажите в проекте дату/);
   const v2 = await verifyReference({ raw: "приказ № 31 от 03.01.2025", number: "31", date: "03.01.2025" });
   assert.equal(v2.verdict, "lost_force"); assert.match(v2.detail, /26\.02\.2026/);
   // номер из заголовка (рег. № МЮ) тоже находит акт
@@ -100,7 +120,7 @@ async function main() {
   assert.equal(v3.verdict, "lost_force");
   // неверная дата при совпавшем номере: должен быть не_найден, а не «действует»
   const v4 = await verifyReference({ raw: "№ 477 от 01.01.2020", number: "477", date: "01.01.2020" });
-  assert.equal(v4.verdict, "ambiguous"); assert.match(v4.detail, /18\.09\.2023/);
+  assert.equal(v4.verdict, "ambiguous"); assert.match(v4.detail, /05\.05\.2019/);
   const v5 = await verifyReference({ raw: "№ 999", number: "999" });
   assert.equal(v5.verdict, "not_found");
 
