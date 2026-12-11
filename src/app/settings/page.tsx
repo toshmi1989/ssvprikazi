@@ -132,7 +132,7 @@ export default async function SettingsPage() {
         </div>
         <ol className="mt-4 list-decimal space-y-1 pl-5 text-xs text-stone-600">
           <li><a href="/addin/manifest.xml" download="buyruq-word-addin.xml" className="text-brand-700 underline">Манифест файлини юклаб олинг</a> (бу — плагин «паспорти»).</li>
-          <li>Корпоратив компьютерда осонроқ йўл: <a href="/addin/install-word-addin.bat" download className="text-brand-700 underline">install-word-addin.bat</a> ни юклаб, икки марта босинг, сўнг Word ни қайта очинг (Қўшиш → Ўзим учун қўшимчалар → Developer Add-ins).</li>
+          <li>Корпоратив компьютерда осонроқ йўл: <a href="/addin/install-word-addin.exe" download className="text-brand-700 underline">install-word-addin.exe</a> (ёки <a href="/addin/install-word-addin.bat" download className="text-brand-700 underline">.bat</a>) ни юклаб, икки марта босинг, сўнг Word ни қайта очинг (Қўшиш → Ўзим учун қўшимчалар → Developer Add-ins).</li>
           <li>Word (браузерда): <b>Вставка → Надстройки → Мои надстройки → Загрузить мою надстройку</b> — манифестни танланг. Word (компьютерда): <b>Файл → Параметры → Центр управления безопасностью → Каталоги доверенных надстроек</b> — манифест турган жилдни қўшинг, кейин <b>Вставка → Мои надстройки → Общая папка</b>.</li>
           <li>Лента «Главная»да «Буйруқ» тугмаси пайдо бўлади. Уни босинг, токенни киритинг ва «Рецензия»ни босинг.</li>
         </ol>
