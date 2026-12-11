@@ -186,3 +186,37 @@ export async function regenSection(type: string, content: string, sectionId: str
   if (sec.kind === "annex") body = `${trimmed.split("\n")[0]}\n${body}`;
   return { content: content.slice(0, sec.start) + body + content.slice(sec.start + trimmed.length), label: sec.label };
 }
+
+/** Написать текст нового пункта, который пользователь вставит после выбранного раздела. Номер и пересчёт ссылок делает программа. */
+export async function draftClause(type: string, content: string, afterId: string | null, note: string, ctx: Ctx = noCtx) {
+  const { ai, model, settings } = await client();
+  const dp = depthOf(settings.depth);
+  const st = parseStructure(content);
+  const after = afterId ? st.sections.find((s) => s.id === afterId) : null;
+  const pos = after ? after.end : 0;
+  ctx.emit({ step: after ? `Янги банд жойини ўқияпман: ${after.label} дан кейин` : "Янги банд жойини ўқияпман" });
+  ctx.emit({ step: "Меъёрларни эслаяпман" });
+  const [near, guide] = await Promise.all([retrieve([note], dp.perText + 2, Math.round(dp.cap * 0.4)), typeGuidance(type)]);
+  const map = new Map<number, ClauseRef>();
+  for (const c of [...guide.slice(0, 4), ...near]) map.set(c.id, c);
+  const clauses = [...map.values()];
+  const label = `Янги банд ёзяпман (${model})`;
+  ctx.emit({ step: label });
+  const wrap: Ctx = { ...ctx, emit: (e) => ctx.emit(e.step === "Матнни ёзяпман" ? { ...e, step: label } : e) };
+  const text = await withLexTools(
+    ai,
+    model,
+    MENTOR + WRITER_RULES + " Сейчас ты пишешь НОВЫЙ пункт, который будет вставлен в уже существующий документ. Номера пунктов в карте — текущие (до вставки); если ссылаешься на пункт, используй его текущий номер: программа сама пересчитает ссылки. Не повторяй то, что уже сказано в других пунктах.",
+    {
+      cached: `Вид документа: ${docTypeLabel(type)}\n\n=== РЕГУЛЯТОРИКА ===\n${renderClauses(clauses, dp.clauseChars)}\n\n=== КАРТА ДОКУМЕНТА ===\n${mapForAi(st)}`,
+      tail:
+        `=== ТЕКСТ ПЕРЕД МЕСТОМ ВСТАВКИ ===\n${content.slice(Math.max(0, pos - 3000), pos)}\n\n=== ТЕКСТ ПОСЛЕ ===\n${content.slice(pos, pos + 700)}\n\n` +
+        `=== НАПИШИ НОВЫЙ ПУНКТ ===\nЧто должно быть в пункте: ${note || "по смыслу окружающего текста"}`,
+    },
+    1000,
+    "write",
+    wrap,
+    1,
+  );
+  return { body: clean(text) };
+}

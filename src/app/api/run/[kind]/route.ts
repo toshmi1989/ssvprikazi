@@ -1,5 +1,5 @@
 import { requireAuth } from "@/lib/auth";
-import { createDraftJob, errMsg, mentorJob, outlineJob, refsJob, regenJob, reviewJob } from "@/lib/jobs";
+import { addSectionJob, createDraftJob, errMsg, mentorJob, outlineJob, refsJob, regenJob, reviewJob } from "@/lib/jobs";
 import type { Ctx, UsageEntry } from "@/lib/ai";
 import { getSettings } from "@/lib/settings";
 import { costUsd } from "@/lib/cost";
@@ -57,6 +57,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ kind: string }
           result = await outlineJob({ doc_type: str("doc_type"), brief: str("brief").trim() }, jobCtx);
         } else if (kind === "regen") {
           result = await regenJob({ id: num("id"), title: str("title"), content: str("content"), section_id: str("section_id"), note: str("note").slice(0, 600) }, jobCtx);
+        } else if (kind === "addsec") {
+          result = await addSectionJob({ id: num("id"), after_id: b.after_id ? str("after_id") : null, content: str("content"), note: str("note").slice(0, 600) }, jobCtx);
         } else if (kind === "review") {
           result = await reviewJob({ id: num("id"), title: str("title"), content: str("content"), force: b.force === true }, jobCtx);
         } else if (kind === "mentor") {

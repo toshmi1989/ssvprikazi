@@ -6,7 +6,7 @@ import { refFindings } from "./lex/findings";
 import { DOC_TYPES, staticSkeleton } from "./drafts";
 import { getSettings } from "./settings";
 import { structureChecks } from "./structure";
-import { makeOutline, regenSection, writeFromOutline } from "./compose";
+import { draftClause, makeOutline, regenSection, writeFromOutline } from "./compose";
 import type { OutlineItem } from "./outline";
 
 /** Долгие операции с ИИ. Каждая сообщает о ходе работы через ctx.emit: строка состояния в интерфейсе. */
@@ -69,11 +69,14 @@ export async function createDraftJob(
   const { doc_type: type, brief } = input;
   if (!DOC_TYPES.some((t) => t.id === type)) throw new Error("Ҳужжат турини танланг");
   let content = staticSkeleton(type);
+  let notes = "";
   const { apiKey } = await getSettings();
   if (input.outline && apiKey && !input.blank) {
     content = await writeFromOutline(type, brief, input.outline.title, input.outline.items, ctx, { lex: input.lex });
   } else if (brief && apiKey && !input.blank) {
-    content = await generateSkeleton(type, brief, ctx, { lex: input.lex }); // ошибка ИИ показывается пользователю: он выберет заготовку сам
+    const sk = await generateSkeleton(type, brief, ctx, { lex: input.lex }); // ошибка ИИ показывается пользователю: он выберет заготовку сам
+    content = sk.content;
+    notes = sk.notes;
   } else {
     ctx.emit({ step: "Оддий шаклни оляпман" });
   }
@@ -81,13 +84,13 @@ export async function createDraftJob(
   const title = input.title || input.outline?.title?.slice(0, 80) || (brief ? brief.slice(0, 80) : "Янги лойиҳа");
   const [row] = await query<{ id: number }>("insert into drafts(title, doc_type, content) values ($1,$2,$3) returning id", [title, type, content]);
   await snapshot(row.id, content, "Бошланғич шакл");
-  if (input.outline) {
-    // сразу показываем структурные проверки программы: нумерация, ссылки, незаполненные места
-    const found = structureChecks(content);
-    if (found.length) {
+  if (input.outline || notes) {
+    // сразу показываем структурные проверки программы: нумерация, ссылки, незаполненные места; замечания модели — отдельно от текста
+    const found = input.outline ? structureChecks(content) : [];
+    if (found.length || notes) {
       const [rev] = await query<{ id: number }>(
         "insert into reviews(draft_id, version_id, model, summary) values ($1, (select max(id) from draft_versions where draft_id=$1), 'дастур', $2) returning id",
-        [row.id, "Дастур тузилмани текширди. ИИ рецензияси учун «Лойиҳани текшириш» тугмасини босинг."],
+        [row.id, (notes ? `Маслаҳатчи изоҳлари (улар лойиҳа матнига киритилмаган):\n${notes}\n\n` : "") + (found.length ? "Дастур тузилмани текширди. ИИ рецензияси учун «Лойиҳани текшириш» тугмасини босинг." : "")],
       );
       for (const f of found) {
         await query(
@@ -194,4 +197,9 @@ export async function regenJob(input: { id: number; title: string; content: stri
   await saveDraftRow(input.id, input.title, r.content);
   await snapshot(input.id, r.content, `Қайта ёзилди: ${r.label}`);
   return { content: r.content, label: r.label };
+}
+
+export async function addSectionJob(input: { id: number; after_id: string | null; content: string; note: string }, ctx: Ctx) {
+  const d = await getDraft(input.id);
+  return draftClause(d.doc_type, input.content, input.after_id, input.note, ctx);
 }

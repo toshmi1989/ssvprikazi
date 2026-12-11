@@ -481,7 +481,7 @@ export async function generateSkeleton(type: string, brief: string, ctx: Ctx = n
     MENTOR +
       " Составь каркас проекта документа на узбекском (кириллица): реквизиты, название, преамбула, нумерованные пункты. " +
       "Неизвестные данные оставляй в квадратных скобках [ ... ]. Не придумывай номера и даты актов. " +
-      "Пиши обычным текстом без markdown: никаких звёздочек, решёток и таблиц. Выведи только текст проекта, без пояснений, примечаний и сносок от себя." +
+      "Пиши обычным текстом без markdown: никаких звёздочек, решёток и таблиц. В тексте проекта не должно быть пояснений, предупреждений и сносок от тебя. Если нужно сообщить пользователю замечание (сомнение в номере акта, что проверить, какие допущения сделаны), выведи их ПОСЛЕ проекта отдельным блоком, начав его с отдельной строки «=== ИЗОҲЛАР ===»; весь блок на узбекском (кириллица), коротко." +
       (opts.lex === false ? " Инструменты lex.uz не используй: где нужна ссылка на акт, оставь пометку [lex.uz да текширинг]." : LEX_RULES),
     {
       cached: `=== РЕГУЛЯТОРИКА ===\n${renderClauses(clauses, dp.clauseChars)}`,
@@ -492,7 +492,14 @@ export async function generateSkeleton(type: string, brief: string, ctx: Ctx = n
     ctx,
     opts.lex === false ? 1 : 4,
   );
-  return stripMarkdown(text);
+  return splitNotes(stripMarkdown(text));
+}
+
+/** Отделяет замечания модели для пользователя от самого текста проекта: в документе им не место. */
+export function splitNotes(text: string): { content: string; notes: string } {
+  const m = text.match(/^\s*=+\s*ИЗОҲЛАР\s*=+\s*$/m);
+  if (!m || m.index === undefined) return { content: text.trim(), notes: "" };
+  return { content: text.slice(0, m.index).trim(), notes: text.slice(m.index + m[0].length).trim() };
 }
 
 /** Поле редактирования простое, поэтому разметка модели («**жирный**», «# заголовок») только мешает. */

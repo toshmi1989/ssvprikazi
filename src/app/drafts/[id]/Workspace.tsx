@@ -7,6 +7,7 @@ import { JobProgress, useJob } from "@/components/useJob";
 import { Orb } from "@/components/Orb";
 import { SEVERITY, docTypeLabel } from "@/lib/drafts";
 import { labelAt, parseStructure } from "@/lib/structure";
+import { deleteSection, insertAfter, moveSection, renumberAll, replaceSection, sectionText, unitSize, type EditResult, type InsertKind } from "@/lib/edit";
 import type { CoverageEntry } from "@/lib/ai";
 
 export type FindingView = {
@@ -69,6 +70,11 @@ export function Workspace(props: {
   const [toast, setToast] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<number | null>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const contentRef = useRef(draft.content);
+  contentRef.current = content;
+  const undoStack = useRef<string[]>([]);
+  const [undoCount, setUndoCount] = useState(0);
+  const [editNotes, setEditNotes] = useState<string[]>([]);
   const first = useRef(true);
   const autoStarted = useRef(false);
 
@@ -87,6 +93,32 @@ export function Workspace(props: {
     }, 1200);
     return () => clearTimeout(t);
   }, [title, content, draft.id]);
+
+  /** Тузилма амали натижасини қўллаш: олдинги матн бекор қилиш учун сақланади */
+  function applyEdit(r: EditResult, msg: string) {
+    if (!r.ok) { setError(r.error ?? "Бажариб бўлмади"); return; }
+    setError(null);
+    undoStack.current.push(contentRef.current);
+    if (undoStack.current.length > 30) undoStack.current.shift();
+    setUndoCount(undoStack.current.length);
+    setContent(r.content);
+    setEditNotes(r.notes);
+    say(msg);
+    setTimeout(() => {
+      const ta = taRef.current;
+      if (!ta) return;
+      ta.setSelectionRange(r.focus, Math.min(r.content.length, r.focus + 40));
+      ta.scrollTop = Math.max(0, (r.content.slice(0, r.focus).split("\n").length - 4) * 24);
+    }, 0);
+  }
+  function undoEdit() {
+    const prev = undoStack.current.pop();
+    setUndoCount(undoStack.current.length);
+    if (prev === undefined) return;
+    setContent(prev);
+    setEditNotes([]);
+    say("Ўзгариш бекор қилинди");
+  }
 
   async function review(force = false) {
     setError(null);
@@ -334,6 +366,17 @@ export function Workspace(props: {
               ta.setSelectionRange(a, b);
               ta.scrollTop = Math.max(0, (content.slice(0, a).split("\n").length - 4) * 24);
             }}
+            undoCount={undoCount}
+            onUndo={undoEdit}
+            notes={editNotes}
+            onDismissNotes={() => setEditNotes([])}
+            onApply={applyEdit}
+            getContent={() => contentRef.current}
+            onAdd={async (afterId, note, mode) => {
+              setError(null);
+              const r = await job.run<{ body: string }>("addsec", { id: draft.id, after_id: afterId, content: contentRef.current, note });
+              if (r) applyEdit(insertAfter(contentRef.current, afterId, "clause", { body: r.body, mode }), "Янги банд қўшилди");
+            }}
             onRegen={async (sectionId, note) => {
               setError(null);
               const r = await job.run<{ content: string; label: string }>("regen", { id: draft.id, title, content, section_id: sectionId, note });
@@ -550,11 +593,26 @@ function StructurePanel(props: {
   aiReady: boolean;
   onJump: (a: number, b: number) => void;
   onRegen: (sectionId: string, note: string) => Promise<void>;
+  undoCount: number;
+  onUndo: () => void;
+  notes: string[];
+  onDismissNotes: () => void;
+  onApply: (r: EditResult, msg: string) => void;
+  getContent: () => string;
+  onAdd: (afterId: string | null, note: string, mode: "here" | "unit") => Promise<void>;
 }) {
   const st = useMemo(() => parseStructure(props.content), [props.content]);
   const cov = useMemo(() => new Map(props.coverage.map((c) => [c.id, c])), [props.coverage]);
   const [openRegen, setOpenRegen] = useState<string | null>(null);
   const [note, setNote] = useState("");
+  // какая строка раскрыта и что в ней делается: правка, добавление, удаление
+  const [menu, setMenu] = useState<string | null>(null);
+  const [mode, setMode] = useState<null | "edit" | "add" | "del">(null);
+  const [draftText, setDraftText] = useState("");
+  const [addKind, setAddKind] = useState<InsertKind>("clause");
+  const [addMode, setAddMode] = useState<"here" | "unit">("here");
+  const open_ = (id: string, m: typeof mode) => { setMenu(id); setMode(m); };
+  const close = () => { setMenu(null); setMode(null); setDraftText(""); };
   const bodies = st.sections.filter((x) => x.kind !== "chapter");
   const checked = bodies.filter((x) => (cov.get(x.id)?.norms ?? 0) > 0).length;
   const noNorm = props.coverage.filter((c) => c.norms === 0 || c.best < 0.08);
@@ -573,6 +631,25 @@ function StructurePanel(props: {
         )}
         {noNorm.length > 0 && <div className="mt-1 text-amber-700">Яқин меъёр топилмаган бўлимлар: {noNorm.map((c) => c.label).slice(0, 8).join(", ")}{noNorm.length > 8 ? "…" : ""}. Улар фақат умумий қоидалар бўйича текширилган.</div>}
       </div>
+      {props.notes.length > 0 && (
+        <div className="animate-fade-up flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <div className="flex-1">{props.notes.map((n, i) => <div key={i}>{n}</div>)}</div>
+          <button type="button" onClick={props.onDismissNotes} className="shrink-0 text-amber-700 underline">ёпиш</button>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <button type="button" disabled={props.undoCount === 0} onClick={props.onUndo} className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 transition-colors hover:border-brand-300 disabled:opacity-40">↶ Бекор қилиш{props.undoCount > 0 ? ` (${props.undoCount})` : ""}</button>
+        <button type="button" onClick={() => props.onApply(renumberAll(props.getContent()), "Рақамлар тартибга келтирилди")} className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 transition-colors hover:border-brand-300" title="Қўлда таҳрирдан кейин: тушиб қолган рақамларни тўлдиради, ҳаволаларни янги рақамларга ўтказади">Рақамларни тартибга келтириш</button>
+        <button type="button" onClick={() => { setMenu("__end"); setMode("add"); setAddKind("annex"); setAddMode("unit"); setDraftText(""); }} className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 transition-colors hover:border-brand-300">+ Охирига илова</button>
+      </div>
+      {menu === "__end" && mode === "add" && (
+        <div className="animate-fade-up rounded-xl border border-brand-200 bg-white p-3">
+          <input value={draftText} onChange={(e) => setDraftText(e.target.value)} placeholder="Иловa номи (ихтиёрий)" className="w-full rounded-lg border border-stone-300 px-2 py-1 text-xs" />
+          <button type="button" onClick={() => { props.onApply(insertAfter(props.getContent(), null, "annex", { body: draftText }), "Илова қўшилди"); close(); }} className="btn-primary mt-2 rounded-lg px-3 py-1 text-xs font-medium text-white">Қўшиш</button>
+          <button type="button" onClick={close} className="ml-2 text-xs text-stone-500 underline">бекор</button>
+          <span className="ml-2 text-[11px] text-stone-500">Илова ҳужжатнинг охирига қўшилади, ундаги бандлар алоҳида рақамланади.</span>
+        </div>
+      )}
       <ul className="space-y-1">
         {st.sections.map((sec, i) => {
           const label = labelAt(st, sec.start);
@@ -592,10 +669,85 @@ function StructurePanel(props: {
                     {c.norms > 0 && c.best >= 0.08 ? `${c.norms} меъёр` : "таянч йўқ"}
                   </span>
                 )}
-                {!isChapter && props.aiReady && (
-                  <button type="button" disabled={props.busy} onClick={() => { setOpenRegen(openRegen === sec.id ? null : sec.id); setNote(""); }} className="shrink-0 text-[11px] text-brand-700 underline disabled:opacity-40">қайта ёзиш</button>
-                )}
+                <button type="button" disabled={props.busy} onClick={() => (menu === sec.id ? close() : open_(sec.id, null))} aria-label="Амаллар" className="shrink-0 rounded-md px-1.5 text-stone-500 transition-colors hover:bg-stone-100 hover:text-brand-700 disabled:opacity-40">⋯</button>
               </div>
+              {menu === sec.id && (
+                <div className="animate-fade-up space-y-2 border-t border-stone-100 px-2.5 py-2 text-xs">
+                  <div className="flex flex-wrap gap-1.5">
+                    <button type="button" onClick={() => { setDraftText(sectionText(props.getContent(), sec.id) ?? ""); setMode("edit"); }} className="rounded-md border border-stone-300 bg-white px-2 py-0.5 hover:border-brand-300">✎ Таҳрирлаш</button>
+                    {!isChapter && props.aiReady && (
+                      <button type="button" onClick={() => { setOpenRegen(sec.id); setNote(""); setMode(null); }} className="rounded-md border border-stone-300 bg-white px-2 py-0.5 hover:border-brand-300">✦ Қайта ёзиш (ИИ)</button>
+                    )}
+                    {sec.kind !== "preamble" && (
+                      <>
+                        <button type="button" onClick={() => props.onApply(moveSection(props.getContent(), sec.id, -1), "Юқорига кўчирилди")} className="rounded-md border border-stone-300 bg-white px-2 py-0.5 hover:border-brand-300">↑</button>
+                        <button type="button" onClick={() => props.onApply(moveSection(props.getContent(), sec.id, 1), "Пастга кўчирилди")} className="rounded-md border border-stone-300 bg-white px-2 py-0.5 hover:border-brand-300">↓</button>
+                      </>
+                    )}
+                    <button type="button" onClick={() => { setAddKind("clause"); setAddMode("here"); setDraftText(""); setMode("add"); }} className="rounded-md border border-stone-300 bg-white px-2 py-0.5 hover:border-brand-300">+ Банд {sec.kind === "chapter" || sec.kind === "annex" || sec.kind === "preamble" ? "(бошига)" : "(кейин)"}</button>
+                    {sec.kind !== "annex" && sec.kind !== "preamble" && (
+                      <button type="button" onClick={() => { setAddKind("chapter"); setAddMode(sec.kind === "chapter" ? "unit" : "here"); setDraftText(""); setMode("add"); }} className="rounded-md border border-stone-300 bg-white px-2 py-0.5 hover:border-brand-300">+ Боб</button>
+                    )}
+                    {sec.kind !== "preamble" && (
+                      <button type="button" onClick={() => setMode("del")} className="rounded-md border border-red-200 bg-white px-2 py-0.5 text-red-700 hover:bg-red-50">🗑 Ўчириш</button>
+                    )}
+                  </div>
+
+                  {mode === "edit" && (
+                    <div className="animate-fade-up">
+                      <textarea value={draftText} onChange={(e) => setDraftText(e.target.value)} rows={Math.min(12, Math.max(3, Math.ceil(draftText.length / 60)))} className="w-full rounded-lg border border-stone-300 px-2 py-1.5 font-serif text-sm" />
+                      <div className="mt-1.5 flex items-center gap-2">
+                        <button type="button" onClick={() => { props.onApply(replaceSection(props.getContent(), sec.id, draftText), "Бўлим сақланди"); close(); }} className="btn-primary rounded-lg px-3 py-1 text-xs font-medium text-white">Сақлаш</button>
+                        <button type="button" onClick={close} className="text-stone-500 underline">бекор</button>
+                        <span className="text-[11px] text-stone-500">Рақамни ўзгартирсангиз ҳам, дастур уни тартибга келтиради.</span>
+                      </div>
+                    </div>
+                  )}
+
+                  {mode === "add" && (
+                    <div className="animate-fade-up">
+                      {addKind === "clause" ? (
+                        <>
+                          <textarea value={draftText} onChange={(e) => setDraftText(e.target.value)} rows={3} placeholder="Янги бандда нима бўлиши керак? (ИИ шу бўйича ёзади) Ёки ўзингиз матнни ёзинг." className="w-full rounded-lg border border-stone-300 px-2 py-1.5 text-sm" />
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                            {props.aiReady && (
+                              <button type="button" disabled={props.busy || !draftText.trim()} onClick={() => { const t = draftText; close(); void props.onAdd(sec.id, t, addMode); }} className="btn-primary rounded-lg px-3 py-1 text-xs font-medium text-white disabled:opacity-50">✦ ИИ ёздирсин</button>
+                            )}
+                            <button type="button" onClick={() => { props.onApply(insertAfter(props.getContent(), sec.id, "clause", { body: draftText, mode: addMode }), "Банд қўшилди"); close(); }} className="rounded-lg border border-stone-300 bg-white px-3 py-1 hover:border-brand-300">{draftText.trim() ? "Шу матнни қўшиш" : "Бўш банд қўшиш"}</button>
+                            <button type="button" onClick={close} className="text-stone-500 underline">бекор</button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <input value={draftText} onChange={(e) => setDraftText(e.target.value)} placeholder="Боб номи" className="w-full rounded-lg border border-stone-300 px-2 py-1 text-sm" />
+                          <div className="mt-1.5 flex items-center gap-2">
+                            <button type="button" onClick={() => { props.onApply(insertAfter(props.getContent(), sec.id, "chapter", { body: draftText, mode: addMode }), "Боб қўшилди"); close(); }} className="btn-primary rounded-lg px-3 py-1 text-xs font-medium text-white">Қўшиш</button>
+                            <button type="button" onClick={close} className="text-stone-500 underline">бекор</button>
+                            <span className="text-[11px] text-stone-500">Кейинги бандлар шу бобга ўтади.</span>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {mode === "del" && (() => {
+                    const u = unitSize(props.getContent(), sec.id);
+                    const many = u && u.kind !== "clause" ? u.count : 0;
+                    return (
+                      <div className="animate-fade-up rounded-lg bg-red-50 px-2.5 py-2 text-red-900">
+                        {sec.kind === "chapter" ? `Бобни ўчирайми? Ичида ${many} та банд бор.` : sec.kind === "annex" ? `Иловани ичидаги ${many} та банд билан ўчирайми?` : "Бандни ўчирайми?"} Қолганларнинг рақами ўзгаради, ўчирилганга ҳаволалар «[?]» бўлади. Бекор қилиш мумкин.
+                        <div className="mt-1.5 flex flex-wrap gap-2">
+                          <button type="button" onClick={() => { props.onApply(deleteSection(props.getContent(), sec.id), "Ўчирилди"); close(); }} className="rounded-lg bg-red-600 px-3 py-1 font-medium text-white">Ҳа, {sec.kind === "chapter" ? "бандлари билан" : ""} ўчириш</button>
+                          {sec.kind === "chapter" && (
+                            <button type="button" onClick={() => { props.onApply(deleteSection(props.getContent(), sec.id, { keepChildren: true }), "Боб номи ўчирилди"); close(); }} className="rounded-lg border border-red-300 bg-white px-3 py-1">Фақат боб номини (бандлар қолади)</button>
+                          )}
+                          <button type="button" onClick={close} className="text-stone-600 underline">йўқ</button>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
               {openRegen === sec.id && (
                 <div className="animate-fade-up border-t border-stone-100 px-2.5 py-2">
                   <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Нимани ўзгартириш керак? (ихтиёрий)" className="w-full rounded-lg border border-stone-300 px-2 py-1 text-xs" />

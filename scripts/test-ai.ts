@@ -73,7 +73,7 @@ async function main() {
   process.env.ANTHROPIC_API_KEY = "sk-test";
   process.env.LEX_BASE = "http://127.0.0.1:1"; // lex.uz недоступен: инструмент вернёт ошибку, цикл должен продолжиться
   process.env.LEX_MIN_INTERVAL_MS = "0";
-  const { reviewDraft, generateSkeleton, extractReferences, stripMarkdown } = await import("../src/lib/ai");
+  const { reviewDraft, generateSkeleton, extractReferences, stripMarkdown, splitNotes } = await import("../src/lib/ai");
   const { query, closeDb } = await import("../src/lib/db");
 
   // 1. модель не принимает принудительный tool_choice
@@ -116,11 +116,13 @@ async function main() {
   // 5. каркас с инструментом lex: ход цикла, прогресс, очистка markdown
   mode = "skeleton";
   const st: string[] = [];
-  const sk = await generateSkeleton("minister_order", "рентген кабинет тартиби", { emit: (e) => st.push(e.step) });
+  const { content: sk } = await generateSkeleton("minister_order", "рентген кабинет тартиби", { emit: (e) => st.push(e.step) });
   assert.ok(st.some((s) => s.startsWith("lex.uz дан излаяпман")), "видно, что ищем на lex.uz: " + st.join(" | "));
   assert.ok(!sk.includes("**") && !sk.includes("#"), "markdown убран: " + sk);
   assert.ok(sk.includes("— банд"));
   assert.equal(stripMarkdown("Матн\n---\n*[Эслатма]* охири *курсив* бор"), "Матн\n\n[Эслатма] охири курсив бор");
+  assert.deepEqual(splitNotes("1. Банд.\n\n=== ИЗОҲЛАР ===\nЎРҚ-789 текширинг."), { content: "1. Банд.", notes: "ЎРҚ-789 текширинг." });
+  assert.deepEqual(splitNotes("1. Банд."), { content: "1. Банд.", notes: "" });
   calls.length = 0;
   await generateSkeleton("minister_order", "рентген", undefined, { lex: false });
   assert.ok(!calls[0].tools, "без lex инструменты не передаются");
