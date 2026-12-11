@@ -88,7 +88,7 @@ export function parseCard1(html: string): Card {
     if (cells.length === 0) continue;
     const di = cells.findIndex((c) => DATE.test(c));
     bodies.push({
-      name: cells[0] ?? "",
+      name: cells.find((c) => !/^\d+$/.test(c)) ?? "", // первая ячейка — порядковый номер строки
       date: di >= 0 ? cells[di] : null,
       number: di >= 0 ? (cells[di + 1] || null) : null,
     });
