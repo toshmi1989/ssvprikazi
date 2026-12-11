@@ -65,7 +65,7 @@ body {
 @property --angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
 @keyframes spin-angle { to { --angle: 360deg; } }
 
-/* живой шар устоза */
+/* живой шар маслаҳатчи */
 .orb {
   position: relative; border-radius: 9999px;
   background: radial-gradient(circle at 30% 30%, #fff 0, var(--color-brand-200) 22%, var(--color-brand-500) 60%, var(--color-brand-800) 100%);

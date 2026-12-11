@@ -13,7 +13,7 @@ export default function LoginPage() {
           <Orb size={44} busy={pending} className="animate-float" />
           <div>
             <div className="text-xl font-semibold tracking-tight">Буйруқ</div>
-            <div className="text-sm text-stone-500">буйруқлар бўйича устоз</div>
+            <div className="text-sm text-stone-500">буйруқлар бўйича маслаҳатчи</div>
           </div>
         </div>
         <label className="block">

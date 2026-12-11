@@ -20,7 +20,7 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
   return (
     <div>
       <h1 className="text-3xl font-semibold tracking-tight">Меъёрий база</h1>
-      <p className="mt-2 text-sm text-stone-600">Устоз лойиҳаларни шу ҳужжатлар бўйича текширади ва уларга таяниб изоҳ беради.</p>
+      <p className="mt-2 text-sm text-stone-600">Маслаҳатчи лойиҳаларни шу ҳужжатлар бўйича текширади ва уларга таяниб изоҳ беради.</p>
 
       <form className="mt-6">
         <input

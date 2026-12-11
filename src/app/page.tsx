@@ -36,7 +36,7 @@ export default async function Home() {
             <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9M16.500 3.500a2.100 2.100 0 013 3L7 19l-4 1 1-4z" /></svg>
           </div>
           <h2 className="mt-5 text-xl font-semibold">Янги лойиҳа яратиш</h2>
-          <p className="mt-2 text-sm leading-6 text-stone-600">Нима расмийлаштириш кераклигини ёзинг: устоз меъёрий базангиз асосида ҳужжат шаклини тайёрлайди ва керакли ҳужжатларни lex.uz дан топади.</p>
+          <p className="mt-2 text-sm leading-6 text-stone-600">Нима расмийлаштириш кераклигини ёзинг: маслаҳатчи меъёрий базангиз асосида ҳужжат шаклини тайёрлайди ва керакли ҳужжатларни lex.uz дан топади.</p>
           <div className="mt-5 text-sm font-medium text-brand-700">Бошлаш <span className="inline-block transition-transform group-hover:translate-x-1.5">→</span></div>
         </Link>
 
@@ -45,7 +45,7 @@ export default async function Home() {
             <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M9 12l2 2 4-4M12 3l7 3v6c0 4.500-3 7.500-7 9-4-1.500-7-4.500-7-9V6z" /></svg>
           </div>
           <h2 className="mt-5 text-xl font-semibold">Тайёр лойиҳани рецензия қилиш</h2>
-          <p className="mt-2 text-sm leading-6 text-stone-600">Матнни қўйинг ёки файлни юкланг: устоз хатоларни меъёрларга солиштириб топади, ҳужжатларга ҳаволаларни lex.uz да текширади. Ҳар бир тузатишни ўзингиз ҳал қиласиз.</p>
+          <p className="mt-2 text-sm leading-6 text-stone-600">Матнни қўйинг ёки файлни юкланг: маслаҳатчи хатоларни меъёрларга солиштириб топади, ҳужжатларга ҳаволаларни lex.uz да текширади. Ҳар бир тузатишни ўзингиз ҳал қиласиз.</p>
           <div className="mt-5 text-sm font-medium text-amber-700">Текширишни бошлаш <span className="inline-block transition-transform group-hover:translate-x-1.5">→</span></div>
         </Link>
       </div>

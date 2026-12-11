@@ -44,7 +44,7 @@ export function NewDraftForm({ aiReady }: { aiReady: boolean }) {
           <input type="checkbox" checked={form.lex} onChange={(e) => set("lex", e.target.checked)} disabled={job.running} className="mt-1" />
           <span>
             lex.uz дан керакли ҳужжатларни излаш
-            <span className="block text-xs text-stone-500">Узоқроқ ва қимматроқ, лекин устоз ҳақиқий реквизитларни қўяди. Бўлмаса матнда «lex.uz да текширинг» белгилари қолади.</span>
+            <span className="block text-xs text-stone-500">Узоқроқ ва қимматроқ, лекин маслаҳатчи ҳақиқий реквизитларни қўяди. Бўлмаса матнда «lex.uz да текширинг» белгилари қолади.</span>
           </span>
         </label>
       )}
@@ -58,7 +58,7 @@ export function NewDraftForm({ aiReady }: { aiReady: boolean }) {
           </button>
         )}
       </div>
-      <JobProgress job={job} title="Устоз ҳужжат шаклини тайёрлаяпти" />
+      <JobProgress job={job} title="Маслаҳатчи ҳужжат шаклини тайёрлаяпти" />
     </form>
   );
 }

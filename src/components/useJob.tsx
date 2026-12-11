@@ -94,7 +94,7 @@ export type Job = ReturnType<typeof useJob>;
 
 const WAIT_HINTS = ["Матнни ўқияпман", "Меъёрлар билан солиштиряпман", "Ибораларни тарозига солаяпман", "Асосларни излаяпман", "Деярли тайёр"];
 
-/** Строка состояния: шар устоза, шаги, таймер. */
+/** Строка состояния: шар маслаҳатчи, шаги, таймер. */
 export function JobProgress({ job, title }: { job: Job; title?: string }) {
   const [hint, setHint] = useState(0);
   useEffect(() => {
@@ -111,7 +111,7 @@ export function JobProgress({ job, title }: { job: Job; title?: string }) {
   if (finished && !open) {
     return (
       <button type="button" onClick={() => setOpen(true)} className="animate-fade-in flex w-full items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-left text-xs text-emerald-800 transition-colors hover:bg-emerald-100">
-        <span className="animate-pop">✓</span> Устоз иши тугади · {job.elapsed} с <span className="ml-auto text-emerald-600">қадамларни кўрсатиш</span>
+        <span className="animate-pop">✓</span> Маслаҳатчи иши тугади · {job.elapsed} с <span className="ml-auto text-emerald-600">қадамларни кўрсатиш</span>
       </button>
     );
   }
@@ -122,7 +122,7 @@ export function JobProgress({ job, title }: { job: Job; title?: string }) {
         <div className="flex items-center gap-3">
           <Orb size={30} busy={job.running} />
           <div className="min-w-0 flex-1">
-            <div className="font-medium">{title ?? "Устоз ишлаяпти"}</div>
+            <div className="font-medium">{title ?? "Маслаҳатчи ишлаяпти"}</div>
             {job.running && <div className="text-xs text-stone-500 truncate">{active?.found ? `${active.found} та изоҳ топилди…` : WAIT_HINTS[hint]}<span className="inline-block w-0 overflow-hidden align-bottom animate-dots">…</span></div>}
           </div>
           <div className="flex items-center gap-3 text-xs text-stone-500 tabular-nums">

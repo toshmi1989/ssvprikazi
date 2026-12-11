@@ -3,7 +3,7 @@ import "./globals.css";
 import { Sidebar } from "@/components/Sidebar";
 
 export const metadata: Metadata = {
-  title: "Буйруқ — буйруқлар бўйича устоз",
+  title: "Буйруқ — буйруқлар бўйича маслаҳатчи",
   description: "Буйруқ ва меъёрий-ҳуқуқий ҳужжат лойиҳаларини тайёрлаш ва рецензия қилиш учун шахсий платформа",
 };
 

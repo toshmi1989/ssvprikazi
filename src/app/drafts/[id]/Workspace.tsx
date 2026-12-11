@@ -158,7 +158,7 @@ export function Workspace(props: {
             className="btn-primary inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-medium text-white disabled:opacity-60"
           >
             <Orb size={14} busy={busy} />
-            {busy ? "Устоз ишлаяпти…" : "Лойиҳани текшириш"}
+            {busy ? "Маслаҳатчи ишлаяпти…" : "Лойиҳани текшириш"}
           </button>
           <a href={`/drafts/${draft.id}/export`} className="rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-sm transition-all hover:border-brand-300 hover:bg-brand-50">
             DOCX юклаб олиш
@@ -189,7 +189,7 @@ export function Workspace(props: {
           {([
             ["findings", `Изоҳлар${pending.length ? ` (${pending.length})` : ""}`],
             ["refs", `Ҳаволалар${props.refs.some((r) => r.verdict !== "in_force") ? " ⚠" : ""}`],
-            ["mentor", "Устоз"],
+            ["mentor", "Маслаҳатчи"],
             ["versions", "Версиялар"],
           ] as [Tab, string][]).map(([k, l]) => (
             <button
@@ -203,14 +203,14 @@ export function Workspace(props: {
         </div>
 
         {tab !== "mentor" && tab !== "versions" && (
-          <div className="mb-3"><JobProgress job={job} title="Устоз ишлаяпти" /></div>
+          <div className="mb-3"><JobProgress job={job} title="Маслаҳатчи ишлаяпти" /></div>
         )}
 
         {tab === "findings" && (
           <div className="space-y-3">
             {props.reviewSummary && (
               <div className="animate-fade-up rounded-2xl border border-brand-200 bg-brand-50/70 p-4 text-sm">
-                <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-brand-700"><Orb size={14} /> Устоз хулосаси</div>
+                <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-brand-700"><Orb size={14} /> Маслаҳатчи хулосаси</div>
                 <div className="mt-2 whitespace-pre-line leading-6">{props.reviewSummary}</div>
                 <div className="mt-2 text-xs text-stone-400">{props.reviewMeta}</div>
                 {props.findings.length > 0 && (
@@ -282,7 +282,7 @@ export function Workspace(props: {
         {tab === "refs" && (
           <div className="space-y-3">
             <p className="text-sm text-stone-600">
-              Устоз лойиҳадаги бошқа ҳужжатларга ҳаволаларни топади, уларни эса дастур lex.uz да текширади: ҳужжат борми ва амалдами.
+              Маслаҳатчи лойиҳадаги бошқа ҳужжатларга ҳаволаларни топади, уларни эса дастур lex.uz да текширади: ҳужжат борми ва амалдами.
             </p>
             <button
               disabled={busy || !props.aiReady}
@@ -470,7 +470,7 @@ function Mentor(props: { draftId: number; content: string; aiReady: boolean }) {
         ))}
       </div>
       <form onSubmit={(e) => { e.preventDefault(); void ask(q); }} className="flex gap-2">
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Устозга савол беринг…" className="flex-1 rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Маслаҳатчига савол беринг…" className="flex-1 rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm" />
         <button disabled={busy || !props.aiReady} className="btn-primary rounded-xl px-4 py-2 text-sm font-medium text-white disabled:opacity-60">
           {busy ? "…" : "Сўраш"}
         </button>
@@ -479,7 +479,7 @@ function Mentor(props: { draftId: number; content: string; aiReady: boolean }) {
         <input type="checkbox" checked={lex} onChange={(e) => setLex(e.target.checked)} className="mt-0.5" />
         <span>lex.uz дан излаш <span className="text-stone-400">(ҳужжат ҳолатини текшириш ёки топиш керак бўлса; узоқроқ ва қимматроқ)</span></span>
       </label>
-      <JobProgress job={job} title="Устоз ўйлаяпти" />
+      <JobProgress job={job} title="Маслаҳатчи ўйлаяпти" />
       {log.map((m, i) => (
         <div key={i} className="animate-fade-up space-y-2">
           <div className="ml-8 rounded-2xl rounded-tr-sm bg-brand-600 px-4 py-2 text-sm text-white">{m.q}</div>

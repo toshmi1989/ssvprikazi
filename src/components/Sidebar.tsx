@@ -31,7 +31,7 @@ export function Sidebar() {
           <Orb size={38} className="transition-transform group-hover:scale-110" />
           <div>
             <div className="text-lg font-semibold tracking-tight leading-5">Буйруқ</div>
-            <div className="text-xs text-stone-500">буйруқлар бўйича устоз</div>
+            <div className="text-xs text-stone-500">буйруқлар бўйича маслаҳатчи</div>
           </div>
         </Link>
         <nav className="flex flex-col gap-1">

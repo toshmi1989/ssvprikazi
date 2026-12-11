@@ -289,7 +289,7 @@ const FINDINGS_TOOL = {
             severity: { type: "string", enum: ["critical", "major", "minor", "advice"] },
             quote: { type: "string", description: "Дословный фрагмент проекта (до 300 знаков). Пусто, если речь об отсутствующем элементе" },
             problem: { type: "string", description: "Нима нотўғри: 1-2 жумла, ўзбекча (кирилл)" },
-            explanation: { type: "string", description: "Нега бу муҳим: устоз айтгандек, ўзбекча (кирилл)" },
+            explanation: { type: "string", description: "Нега бу муҳим: маслаҳатчи айтгандек, ўзбекча (кирилл)" },
             suggestion: { type: "string", description: "Готовая формулировка вместо фрагмента (или текст для добавления, если quote пуст)" },
             clause_id: { type: "integer", description: "Число из метки [C<id>] нормы-основания; не указывай, если опоры нет" },
             norm_quote: { type: "string", description: "Дословная цитата из этого абзаца нормы" },

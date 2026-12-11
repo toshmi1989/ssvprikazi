@@ -21,7 +21,7 @@ export default async function Drafts() {
         </Link>
       </div>
       {rows.length === 0 ? (
-        <p className="mt-8 text-stone-500">Ҳозирча бўш. Биринчи лойиҳани яратинг: устоз шакл тайёрлашга ёрдам беради.</p>
+        <p className="mt-8 text-stone-500">Ҳозирча бўш. Биринчи лойиҳани яратинг: маслаҳатчи шакл тайёрлашга ёрдам беради.</p>
       ) : (
         <ul className="mt-6 space-y-3">
           {rows.map((r) => (
