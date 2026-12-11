@@ -2,6 +2,7 @@
 
 import { requireAuth } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
+import { getAddinToken, newAddinToken } from "@/lib/addinAuth";
 import { setSetting, MODEL_OPTIONS, DEPTH_OPTIONS } from "@/lib/settings";
 
 export async function saveSettings(formData: FormData) {
@@ -37,4 +38,17 @@ export async function clearKey() {
   await setSetting("api_key", "");
   revalidatePath("/settings");
   revalidatePath("/");
+}
+
+/** Word плагини токени: янгиси эскисини ўчиради (эски токенли плагин ишламай қолади). */
+export async function regenAddinToken() {
+  await requireAuth();
+  await setSetting("addin_token", newAddinToken());
+  revalidatePath("/settings");
+}
+
+export async function revokeAddinToken() {
+  await requireAuth();
+  if (await getAddinToken()) await setSetting("addin_token", "");
+  revalidatePath("/settings");
 }

@@ -2,6 +2,7 @@ import { Packer } from "docx";
 import { query } from "@/lib/db";
 import { requireAuth } from "@/lib/auth";
 import { buildDocx, type ExportComment } from "@/lib/docxExport";
+import { annotateDocx } from "@/lib/docxAnnotate";
 import { SEVERITY, stripClauseIds } from "@/lib/drafts";
 
 type Row = {
@@ -16,7 +17,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     return new Response("Тизимга кирилмаган", { status: 401 });
   }
   const { id } = await ctx.params;
-  const [d] = await query<{ title: string; content: string }>("select title, content from drafts where id = $1", [Number(id)]);
+  const [d] = await query<{ title: string; content: string; source_docx: Uint8Array | null }>("select title, content, source_docx from drafts where id = $1", [Number(id)]);
   if (!d) return new Response("Топилмади", { status: 404 });
 
   const withComments = new URL(req.url).searchParams.get("comments") === "1";
@@ -47,8 +48,19 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     }
   }
 
-  const { doc, stats } = buildDocx(d.title ?? "", d.content, comments);
-  const buf = await Packer.toBuffer(doc);
+  const original = new URL(req.url).searchParams.get("original") === "1" && !!d.source_docx;
+  let buf: Buffer;
+  let stats: { anchored: number; floating: number };
+  if (original) {
+    // асл файл: жадваллар ва форматлаш тегилмайди, фақат изоҳлар қўшилади
+    const r = await annotateDocx(Buffer.from(d.source_docx!), comments);
+    buf = r.buf;
+    stats = r.stats;
+  } else {
+    const r = buildDocx(d.title ?? "", d.content, comments);
+    buf = Buffer.from(await Packer.toBuffer(r.doc));
+    stats = r.stats;
+  }
   const name = encodeURIComponent((d.title || "proekt").slice(0, 60) + (withComments ? " (изоҳлар билан)" : "")) + ".docx";
   return new Response(new Uint8Array(buf), {
     headers: {

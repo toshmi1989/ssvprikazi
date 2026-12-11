@@ -47,7 +47,7 @@ type Tab = "findings" | "refs" | "structure" | "mentor" | "versions";
 type Source = { id: number; label: string; text: string; url: string | null };
 
 export function Workspace(props: {
-  draft: { id: number; title: string; doc_type: string; content: string };
+  draft: { id: number; title: string; doc_type: string; content: string; has_source?: boolean };
   findings: FindingView[];
   reviewSummary: string | null;
   reviewMeta: string | null;
@@ -200,9 +200,14 @@ export function Workspace(props: {
             DOCX юклаб олиш
           </a>
           {pending.length > 0 && (
-            <a href={`/drafts/${draft.id}/export?comments=1`} title="Очиқ изоҳлар Word изоҳлари сифатида тегишли сўзларга боғланади" className="rounded-xl border border-brand-300 bg-brand-50 px-4 py-2.5 text-sm transition-all hover:bg-brand-100">
-              DOCX изоҳлар билан ({pending.length})
-            </a>
+            <>
+              <a href={`/drafts/${draft.id}/export?comments=1${draft.has_source ? "&original=1" : ""}`} title={draft.has_source ? "Асл Word-файлингизга изоҳлар қўшилади: жадваллар ва форматлаш ўзгармайди" : "Очиқ изоҳлар Word изоҳлари сифатида тегишли сўзларга боғланади"} className="rounded-xl border border-brand-300 bg-brand-50 px-4 py-2.5 text-sm transition-all hover:bg-brand-100">
+                {draft.has_source ? "Асл файлга изоҳлар" : "DOCX изоҳлар билан"} ({pending.length})
+              </a>
+              {draft.has_source && (
+                <a href={`/drafts/${draft.id}/export?comments=1`} title="Матндан янги ҳужжат: жадваллар оддий матнга айланади" className="text-xs text-stone-500 underline">матндан (жадвалсиз)</a>
+              )}
+            </>
           )}
           <button
             onClick={() => { if (confirm("Лойиҳани тарихи билан ўчирасизми?")) deleteDraft(draft.id); }}

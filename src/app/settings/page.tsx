@@ -1,7 +1,8 @@
 import { getSettings, maskKey, MODEL_OPTIONS, DEPTH_OPTIONS } from "@/lib/settings";
 import { query } from "@/lib/db";
 import { costUsd, fmtUsd, CACHE_READ_X, CACHE_WRITE_X } from "@/lib/cost";
-import { saveSettings, clearKey } from "./actions";
+import { getAddinToken } from "@/lib/addinAuth";
+import { saveSettings, clearKey, regenAddinToken, revokeAddinToken } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ export default async function SettingsPage() {
   const unpriced = rows.length - priced.length;
   const priceModels = [...new Set([...MODEL_OPTIONS.map((m) => m.id), model, lightModel, ...usage.map((u) => u.model)])];
   const known = MODEL_OPTIONS.some((m) => m.id === model);
+  const addinToken = await getAddinToken();
 
   return (
     <div className="max-w-3xl">
@@ -107,6 +109,34 @@ export default async function SettingsPage() {
           <span className="text-xs text-stone-500">Ҳозир: {model}</span>
         </div>
       </form>
+
+      <section className="mt-10 rounded-2xl border border-stone-200 bg-white/90 p-5">
+        <h2 className="text-sm font-medium">Word плагини</h2>
+        <p className="mt-1 text-xs text-stone-500">
+          Плагин Word ичида «Рецензия» тугмасини беради: ҳужжат матнини шу платформага юборади, топилган изоҳларни керакли сўзларга Word изоҳи қилиб қўяди. Плагин браузердаги кириш ўрнига шу токендан фойдаланади.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {addinToken ? (
+            <input readOnly value={addinToken} className="min-w-0 flex-1 rounded-lg border border-stone-300 bg-stone-50 px-2 py-1 font-mono text-xs" />
+          ) : (
+            <span className="text-xs text-stone-500">Токен ҳали яратилмаган.</span>
+          )}
+          <form action={regenAddinToken}>
+            <button className="rounded-lg border border-stone-300 bg-white px-3 py-1 text-xs hover:border-brand-300">{addinToken ? "Янгидан яратиш" : "Токен яратиш"}</button>
+          </form>
+          {addinToken && (
+            <form action={revokeAddinToken}>
+              <button className="rounded-lg border border-red-200 bg-white px-3 py-1 text-xs text-red-700 hover:bg-red-50">Ўчириш</button>
+            </form>
+          )}
+        </div>
+        <ol className="mt-4 list-decimal space-y-1 pl-5 text-xs text-stone-600">
+          <li><a href="/addin/manifest.xml" download="buyruq-word-addin.xml" className="text-brand-700 underline">Манифест файлини юклаб олинг</a> (бу — плагин «паспорти»).</li>
+          <li>Word (браузерда): <b>Вставка → Надстройки → Мои надстройки → Загрузить мою надстройку</b> — манифестни танланг. Word (компьютерда): <b>Файл → Параметры → Центр управления безопасностью → Каталоги доверенных надстроек</b> — манифест турган жилдни қўшинг, кейин <b>Вставка → Мои надстройки → Общая папка</b>.</li>
+          <li>Лента «Главная»да «Буйруқ» тугмаси пайдо бўлади. Уни босинг, токенни киритинг ва «Рецензия»ни босинг.</li>
+        </ol>
+        <p className="mt-3 text-xs text-stone-500">Токенни фақат ўзингиз киритинг; уни ҳеч кимга, шу жумладан чатга ёзманг.</p>
+      </section>
 
       <section className="mt-10">
         <div className="flex items-baseline justify-between">

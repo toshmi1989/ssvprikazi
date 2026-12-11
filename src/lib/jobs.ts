@@ -203,3 +203,60 @@ export async function addSectionJob(input: { id: number; after_id: string | null
   const d = await getDraft(input.id);
   return draftClause(d.doc_type, input.content, input.after_id, input.note, ctx);
 }
+
+export type AddinFinding = {
+  id: number; severity: string; quote: string | null; problem: string; explanation: string | null; suggestion: string | null;
+  basis: string; section_label: string | null; norm: string | null; norm_url: string | null; norm_quote: string | null;
+};
+
+export async function pendingFindings(draftId: number): Promise<{ summary: string | null; findings: AddinFinding[] }> {
+  const [rev] = await query<{ id: number; summary: string | null }>("select id, summary from reviews where draft_id=$1 order by id desc limit 1", [draftId]);
+  if (!rev) return { summary: null, findings: [] };
+  const rows = await query<{
+    id: number; severity: string; quote: string | null; problem: string; explanation: string | null; suggestion: string | null; basis: string; section_label: string | null;
+    norm_quote: string | null; short_name: string | null; heading_path: string | null; anchor_id: string | null; lex_doc_id: string | null; source_label: string | null; source_url: string | null;
+  }>(
+    `select f.id, f.severity, f.quote, f.problem, f.explanation, f.suggestion, f.basis, f.section_label, f.norm_quote,
+            d.short_name, c.heading_path, c.anchor_id, d.lex_doc_id, f.source_label, f.source_url
+     from findings f left join clauses c on c.id = f.norm_clause_id left join documents d on d.id = c.document_id
+     where f.review_id = $1 and f.status = 'pending'
+     order by array_position(array['critical','major','minor','advice'], f.severity), f.id`,
+    [rev.id],
+  );
+  const { stripClauseIds } = await import("./drafts");
+  return {
+    summary: rev.summary,
+    findings: rows.map((r) => ({
+      id: r.id, severity: r.severity, quote: r.quote, problem: r.problem, explanation: stripClauseIds(r.explanation), suggestion: r.suggestion, basis: r.basis,
+      section_label: r.section_label, norm_quote: r.norm_quote,
+      norm: r.short_name ? `${r.short_name}${r.heading_path ? " › " + r.heading_path : ""}` : r.source_label,
+      norm_url: r.short_name ? lexUrl({ lex_doc_id: r.lex_doc_id, anchor_id: r.anchor_id }) : r.source_url,
+    })),
+  };
+}
+
+/** Word плагини: ҳужжат матни лойиҳа сифатида сақланади (веб-иловада ҳам кўринади), рецензия ўтказилади, очиқ изоҳлар қайтарилади. */
+export async function addinReviewJob(input: { text: string; draft_id: number | null; doc_type: string; title: string; force: boolean }, ctx: Ctx) {
+  const text = input.text.replace(/\r\n?/g, "\n").trim();
+  if (text.length < 30) throw new Error("Ҳужжат матни жуда қисқа.");
+  if (text.length > 400_000) throw new Error("Ҳужжат жуда катта (400 минг белгидан кам бўлсин).");
+  if (!DOC_TYPES.some((t) => t.id === input.doc_type)) throw new Error("Ҳужжат турини танланг.");
+  let id = input.draft_id;
+  if (id) {
+    const [e] = await query<{ id: number }>("select id from drafts where id=$1", [id]);
+    if (!e) id = null;
+  }
+  const title = input.title.trim().slice(0, 120) || text.split("\n").find((l) => l.trim().length > 3)?.trim().slice(0, 80) || "Word ҳужжати";
+  ctx.emit({ step: "Ҳужжат матнини қабул қилдим", detail: `${text.length} белги` });
+  if (!id) {
+    const [row] = await query<{ id: number }>("insert into drafts(title, doc_type, content) values ($1,$2,$3) returning id", [title, input.doc_type, text]);
+    id = row.id;
+    await snapshot(id, text, "Word дан юборилди");
+  } else {
+    await query("update drafts set doc_type=$2 where id=$1", [id, input.doc_type]);
+    await snapshot(id, text, "Word дан юборилди");
+  }
+  const r = await reviewJob({ id, title, content: text, force: input.force }, ctx);
+  const f = await pendingFindings(id);
+  return { draft_id: id, reused: r.reused, ...f };
+}

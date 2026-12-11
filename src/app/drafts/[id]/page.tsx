@@ -13,8 +13,8 @@ export default async function DraftPage({ params, searchParams }: PageProps<"/dr
   const id = Number(raw);
   if (!Number.isInteger(id)) notFound();
 
-  const [draft] = await query<{ id: number; title: string; doc_type: string; content: string }>(
-    "select id, title, doc_type, content from drafts where id = $1",
+  const [draft] = await query<{ id: number; title: string; doc_type: string; content: string; has_source: boolean }>(
+    "select id, title, doc_type, content, (source_docx is not null) as has_source from drafts where id = $1",
     [id],
   );
   if (!draft) notFound();

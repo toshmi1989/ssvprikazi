@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Буйруқ — Маслаҳатчи</title>
+  <link rel="stylesheet" href="taskpane.css" />
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+</head>
+<body>
+  <header>
+    <div class="logo"></div>
+    <div>
+      <div class="name">Буйруқ</div>
+      <div class="sub">Маслаҳатчи · рецензия</div>
+    </div>
+  </header>
+
+  <section id="setup" hidden>
+    <p class="hint">Платформадаги <b>Созламалар → Word плагини</b> бўлимидан токенни олиб, шу ерга киритинг.</p>
+    <input id="token" type="password" placeholder="Токен (bw_…)" autocomplete="off" />
+    <button id="saveToken" class="primary">Сақлаш</button>
+    <div id="setupErr" class="err" hidden></div>
+  </section>
+
+  <section id="main" hidden>
+    <label class="field">Ҳужжат тури
+      <select id="docType"></select>
+    </label>
+    <label class="check"><input type="checkbox" id="putComments" checked /> Изоҳларни ҳужжатга қўйиш</label>
+    <label class="check"><input type="checkbox" id="highlight" checked /> Сўзларни белгилаш (сариқ)</label>
+    <button id="review" class="primary">Рецензия</button>
+    <button id="forceReview" class="ghost" hidden>Қайта текшириш (янгидан)</button>
+    <div id="status" class="status" hidden></div>
+    <div id="cost" class="cost" hidden></div>
+    <div id="summary" class="summary" hidden></div>
+    <div id="result"></div>
+    <div class="foot">
+      <a id="openWeb" href="#" hidden>Веб-иловада очиш ↗</a>
+      <a id="resetToken" href="#">Токенни алмаштириш</a>
+    </div>
+  </section>
+
+  <script src="taskpane.js"></script>
+</body>
+</html>

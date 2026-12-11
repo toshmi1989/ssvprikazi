@@ -81,6 +81,7 @@ export async function importDraft(formData: FormData): Promise<{ id: number } | 
   if (!DOC_TYPES.some((t) => t.id === type)) return { error: "Ҳужжат турини танланг." };
   let text = String(formData.get("text") ?? "").trim();
   let name = "";
+  let docx: Buffer | null = null;
   const file = formData.get("file");
   if (file instanceof File && file.size > 0) {
     if (file.size > 3_000_000) return { error: "Файл жуда катта (3 МБ дан кам бўлсин)." };
@@ -90,6 +91,7 @@ export async function importDraft(formData: FormData): Promise<{ id: number } | 
     if (buf.subarray(0, 4).toString("hex") === "d0cf11e0") return { error: "Бу эски .doc формати. Уни Word да .docx қилиб сақланг ёки матнни қўйинг." };
     if (low.endsWith(".docx")) {
       text = (await mammoth.extractRawText({ buffer: buf })).value.trim();
+      docx = buf; // асл файлни сақлаймиз: изоҳлар шу файлга қўшилади, жадваллар бузилмайди
     } else if (low.endsWith(".html") || low.endsWith(".htm") || /^\s*<(!doctype|html)/i.test(buf.subarray(0, 200).toString("utf8"))) {
       const html = buf.toString("utf8");
       const clauses = parseLex(html).clauses;
@@ -100,7 +102,7 @@ export async function importDraft(formData: FormData): Promise<{ id: number } | 
   }
   if (text.length < 30) return { error: "Матн жуда қисқа: файл танланг ёки матнни қўйинг." };
   const title = String(formData.get("title") ?? "").trim() || name || text.split(/\n/).find((l) => l.trim().length > 3)?.trim().slice(0, 80) || "Рецензия учун лойиҳа";
-  const [row] = await query<{ id: number }>("insert into drafts(title, doc_type, content) values ($1,$2,$3) returning id", [title, type, text]);
+  const [row] = await query<{ id: number }>("insert into drafts(title, doc_type, content, source_docx) values ($1,$2,$3,$4) returning id", [title, type, text, docx]);
   await snapshot(row.id, text, "Юкланган матн");
   return { id: row.id };
 }

@@ -41,6 +41,9 @@ create table if not exists drafts (
   updated_at timestamptz not null default now()
 );
 
+-- асл Word-файл (юкланган .docx): изоҳларни жадвалларни бузмасдан шу файлга қўшиш учун
+alter table drafts add column if not exists source_docx bytea;
+
 create table if not exists draft_versions (
   id serial primary key,
   draft_id int not null references drafts(id) on delete cascade,

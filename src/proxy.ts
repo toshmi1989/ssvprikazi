@@ -5,6 +5,8 @@ import { SESSION_COOKIE, authConfigured, authDisabled, verifyToken } from "@/lib
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   if (pathname === "/healthz" || pathname === "/login") return NextResponse.next();
+  // Word плагини: саҳифа ва манифест маълумотсиз (очиқ), API эса ўз токени билан ҳимояланган (src/lib/addinAuth.ts)
+  if (pathname.startsWith("/addin/") || pathname.startsWith("/api/addin/")) return NextResponse.next();
   if (authDisabled()) return NextResponse.next();
 
   if (!authConfigured()) {
