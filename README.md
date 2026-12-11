@@ -5,7 +5,7 @@ Next.js 16 + PostgreSQL. Один пользователь, без ролей и
 
 ## Запуск
 ```bash
-createdb ssvprikazi            # PostgreSQL 14+, нужно расширение pg_trgm
+createdb ssvprikazi            # PostgreSQL 14+, расширения и особая локаль не нужны
 export DATABASE_URL=postgres://ssv:ssv@localhost:5432/ssvprikazi
 npm install
 npm run ingest                 # создаёт схему и грузит data/regulations в базу

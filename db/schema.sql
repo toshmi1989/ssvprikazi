@@ -1,5 +1,3 @@
-create extension if not exists pg_trgm;
-
 create table if not exists settings (
   key text primary key,
   value text not null,
@@ -32,7 +30,6 @@ create table if not exists clauses (
   is_note boolean not null default false  -- служебная пометка об изменениях
 );
 create index if not exists clauses_doc_seq on clauses(document_id, seq);
-create index if not exists clauses_text_trgm on clauses using gin (text gin_trgm_ops);
 
 -- Проекты документов
 create table if not exists drafts (

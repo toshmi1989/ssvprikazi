@@ -1,4 +1,5 @@
 import { query } from "@/lib/db";
+import { textSearch } from "@/lib/clauseIndex";
 import { uploadRegulation, toggleDocument } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -14,15 +15,7 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
     `select d.*, (select count(*) from clauses c where c.document_id = d.id) n
      from documents d order by d.id`,
   );
-  const hits = q
-    ? await query<Hit>(
-        `select c.id, d.short_name, c.heading_path, c.text, c.anchor_id, d.lex_doc_id
-         from clauses c join documents d on d.id = c.document_id
-         where d.is_active and c.text ilike '%' || $1 || '%' and not c.is_note
-         order by similarity(c.text, $1) desc limit 30`,
-        [q],
-      )
-    : [];
+  const hits: Hit[] = q ? (await textSearch(q, 30)).map((c) => ({ id: c.id, short_name: c.short_name, heading_path: c.heading_path, text: c.text, anchor_id: c.anchor_id, lex_doc_id: c.lex_doc_id })) : [];
 
   return (
     <div>

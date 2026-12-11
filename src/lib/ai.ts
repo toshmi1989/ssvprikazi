@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { query } from "./db";
+import { nearest, type IndexedClause } from "./clauseIndex";
 import { getSettings } from "./settings";
 import { docTypeLabel, docTypeUz, isNormative } from "./drafts";
 import { LEX_TOOLS, executeLexTool } from "./lex/tools";
@@ -33,20 +33,15 @@ export function lexUrl(c: Pick<ClauseRef, "lex_doc_id" | "anchor_id">) {
   return c.lex_doc_id && c.anchor_id ? `https://lex.uz/docs/${c.lex_doc_id}#${c.anchor_id}` : null;
 }
 
-/** Подбор самых близких абзацев регуляторики по тексту (триграммное сходство). */
+const toRef = ({ lower: _l, grams: _g, ...c }: IndexedClause): ClauseRef => c;
+
+/** Подбор самых близких абзацев регуляторики по тексту (триграммное сходство, считается в приложении). */
 export async function retrieve(texts: string[], perText = 3, cap = 70): Promise<ClauseRef[]> {
   const seen = new Map<number, ClauseRef>();
   for (const t of texts) {
     const probe = t.slice(0, 400).trim();
     if (probe.length < 15) continue;
-    const rows = await query<ClauseRef>(
-      `select c.id, d.short_name, c.heading_path, c.number, c.text, c.anchor_id, d.lex_doc_id, d.edition_note
-       from clauses c join documents d on d.id = c.document_id
-       where d.is_active and not c.is_note and length(c.text) > 25
-       order by similarity(c.text, $1) desc limit $2`,
-      [probe, perText],
-    );
-    for (const r of rows) if (!seen.has(r.id)) seen.set(r.id, r);
+    for (const r of await nearest(probe, perText)) if (!seen.has(r.id)) seen.set(r.id, toRef(r));
     if (seen.size >= cap) break;
   }
   return [...seen.values()].slice(0, cap);
@@ -55,13 +50,7 @@ export async function retrieve(texts: string[], perText = 3, cap = 70): Promise<
 async function typeGuidance(type: string): Promise<ClauseRef[]> {
   const kw = docTypeUz(type);
   if (!kw) return [];
-  return query<ClauseRef>(
-    `select c.id, d.short_name, c.heading_path, c.number, c.text, c.anchor_id, d.lex_doc_id, d.edition_note
-     from clauses c join documents d on d.id = c.document_id
-     where d.is_active and not c.is_note and length(c.text) > 25
-     order by similarity(c.text, $1) desc limit 8`,
-    [kw],
-  );
+  return (await nearest(kw, 8)).map(toRef);
 }
 
 function renderClauses(cl: ClauseRef[]) {

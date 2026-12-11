@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { pool, query } from "@/lib/db";
+import { invalidateClauseIndex } from "@/lib/clauseIndex";
 import { parseDocx, parseLex, saveDocument } from "@/lib/regulations";
 
 const slugify = (s: string) =>
@@ -31,11 +32,13 @@ export async function uploadRegulation(formData: FormData): Promise<void> {
     parsed.clauses,
     parsed.lexDocId,
   );
+  invalidateClauseIndex();
   revalidatePath("/library");
   revalidatePath("/");
 }
 
 export async function toggleDocument(id: number, active: boolean) {
   await query("update documents set is_active = $2 where id = $1", [id, active]);
+  invalidateClauseIndex();
   revalidatePath("/library");
 }
