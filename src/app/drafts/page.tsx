@@ -5,9 +5,9 @@ import { docTypeLabel } from "@/lib/drafts";
 export const dynamic = "force-dynamic";
 
 export default async function Drafts() {
-  const rows = await query<{ id: number; title: string; doc_type: string; updated_at: Date; open_findings: string }>(
+  const rows = await query<{ id: number; title: string; doc_type: string; updated_at: Date; open_findings: number }>(
     `select d.id, d.title, d.doc_type, d.updated_at,
-       (select count(*) from findings f join reviews r on r.id=f.review_id
+       (select count(*)::int from findings f join reviews r on r.id=f.review_id
          where r.draft_id=d.id and f.status='pending'
            and r.id=(select max(id) from reviews where draft_id=d.id)) open_findings
      from drafts d order by d.updated_at desc`,

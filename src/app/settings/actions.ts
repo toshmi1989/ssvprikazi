@@ -1,9 +1,11 @@
 "use server";
 
+import { requireAuth } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { setSetting, MODEL_OPTIONS } from "@/lib/settings";
 
 export async function saveSettings(formData: FormData) {
+  await requireAuth();
   const key = String(formData.get("api_key") ?? "").trim();
   const model = String(formData.get("model") ?? "").trim();
   const custom = String(formData.get("custom_model") ?? "").trim();
@@ -17,6 +19,7 @@ export async function saveSettings(formData: FormData) {
 }
 
 export async function clearKey() {
+  await requireAuth();
   await setSetting("api_key", "");
   revalidatePath("/settings");
   revalidatePath("/");

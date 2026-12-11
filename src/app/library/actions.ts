@@ -1,7 +1,8 @@
 "use server";
 
+import { requireAuth } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
-import { pool, query } from "@/lib/db";
+import { query } from "@/lib/db";
 import { invalidateClauseIndex } from "@/lib/clauseIndex";
 import { parseDocx, parseLex, saveDocument } from "@/lib/regulations";
 
@@ -9,6 +10,7 @@ const slugify = (s: string) =>
   s.toLowerCase().replace(/[^a-z0-9а-яёўқғҳ]+/gi, "-").replace(/^-|-$/g, "").slice(0, 60) || "doc";
 
 export async function uploadRegulation(formData: FormData): Promise<void> {
+  await requireAuth();
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) return;
   const name = String(formData.get("short_name") ?? "").trim() || file.name.replace(/\.[^.]+$/, "");
@@ -20,7 +22,6 @@ export async function uploadRegulation(formData: FormData): Promise<void> {
   const parsed = isDocx ? { clauses: await parseDocx(buf), lexDocId: null } : parseLex(buf.toString("utf8"));
   if (parsed.clauses.length === 0) return;
   await saveDocument(
-    pool,
     {
       slug: slugify(name),
       short_name: name,
@@ -38,6 +39,7 @@ export async function uploadRegulation(formData: FormData): Promise<void> {
 }
 
 export async function toggleDocument(id: number, active: boolean) {
+  await requireAuth();
   await query("update documents set is_active = $2 where id = $1", [id, active]);
   invalidateClauseIndex();
   revalidatePath("/library");

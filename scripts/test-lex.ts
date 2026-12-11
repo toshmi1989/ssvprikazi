@@ -6,6 +6,8 @@ import http from "node:http";
 import assert from "node:assert/strict";
 
 process.env.LEX_BASE = "http://127.0.0.1:3999";
+process.env.DATA_DIR = ":memory:"; // временная база: тест не требует ничего установленного
+process.env.SEED_ON_EMPTY = "0";
 process.env.LEX_MIN_INTERVAL_MS = "0";
 
 const hits: string[] = [];
@@ -81,8 +83,8 @@ async function main() {
   await new Promise<void>((r) => server.listen(3999, r));
   const { verifyReference } = await import("../src/lib/lex/verify");
   const { searchActs, getCard, getPageInfo, getDocumentText } = await import("../src/lib/lex/client");
-  const { pool } = await import("../src/lib/db");
-  await pool.query("delete from lex_cache");
+  const { query, closeDb } = await import("../src/lib/db");
+  await query("delete from lex_cache");
 
   // поиск и разбор выдачи
   const s = await searchActs({ actnum: "477" });
@@ -169,7 +171,6 @@ async function main() {
   assert.deepEqual(rf.map((x) => x.severity), ["critical", "advice", "major"]);
 
   console.log("lex: все проверки на поддельном сервере пройдены");
-  await pool.query("delete from lex_cache");
-  await pool.end(); server.close();
+  await closeDb(); server.close();
 }
 main().catch((e) => { console.error(e); process.exit(1); });

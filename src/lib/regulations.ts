@@ -1,6 +1,6 @@
 import { parse, HTMLElement } from "node-html-parser";
 import mammoth from "mammoth";
-import type { Pool } from "pg";
+import { transaction } from "./db";
 
 export type Clause = {
   anchor_id: string | null;
@@ -109,36 +109,32 @@ export type DocMeta = {
   source_file: string;
 };
 
-/** Сохраняет документ и его абзацы (перезаписывает документ с тем же slug). */
-export async function saveDocument(pool: Pool, meta: DocMeta, clauses: Clause[], lexDocId: string | null) {
-  const client = await pool.connect();
-  try {
-    await client.query("begin");
-    const d = await client.query(
-      `insert into documents(slug, short_name, title, kind, edition_note, lex_doc_id, source_file)
-       values ($1,$2,$3,$4,$5,$6,$7)
-       on conflict (slug) do update set short_name=excluded.short_name, title=excluded.title,
-         kind=excluded.kind, edition_note=excluded.edition_note, lex_doc_id=excluded.lex_doc_id,
-         source_file=excluded.source_file, is_active=true
-       returning id`,
-      [meta.slug, meta.short_name, meta.title, meta.kind, meta.edition_note, lexDocId, meta.source_file],
+type Runner = { query: <T = Record<string, unknown>>(sql: string, params?: unknown[]) => Promise<T[]> };
+
+/** Сохраняет документ и его абзацы внутри уже открытой транзакции. */
+export async function saveDocumentIn(tx: Runner, meta: DocMeta, clauses: Clause[], lexDocId: string | null) {
+  const [d] = await tx.query<{ id: number }>(
+    `insert into documents(slug, short_name, title, kind, edition_note, lex_doc_id, source_file)
+     values ($1,$2,$3,$4,$5,$6,$7)
+     on conflict (slug) do update set short_name=excluded.short_name, title=excluded.title,
+       kind=excluded.kind, edition_note=excluded.edition_note, lex_doc_id=excluded.lex_doc_id,
+       source_file=excluded.source_file, is_active=true
+     returning id`,
+    [meta.slug, meta.short_name, meta.title, meta.kind, meta.edition_note, lexDocId, meta.source_file],
+  );
+  await tx.query("delete from clauses where document_id = $1", [d.id]);
+  let seq = 0;
+  for (const c of clauses) {
+    await tx.query(
+      `insert into clauses(document_id, seq, anchor_id, css_class, heading_path, number, text, is_note)
+       values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [d.id, seq++, c.anchor_id, c.css_class, c.heading_path, c.number, c.text, c.is_note],
     );
-    const id = d.rows[0].id as number;
-    await client.query("delete from clauses where document_id = $1", [id]);
-    let seq = 0;
-    for (const c of clauses) {
-      await client.query(
-        `insert into clauses(document_id, seq, anchor_id, css_class, heading_path, number, text, is_note)
-         values ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [id, seq++, c.anchor_id, c.css_class, c.heading_path, c.number, c.text, c.is_note],
-      );
-    }
-    await client.query("commit");
-    return { id, count: clauses.length };
-  } catch (e) {
-    await client.query("rollback");
-    throw e;
-  } finally {
-    client.release();
   }
+  return { id: d.id, count: clauses.length };
+}
+
+/** Сохраняет документ (перезаписывает документ с тем же slug) в отдельной транзакции. */
+export function saveDocument(meta: DocMeta, clauses: Clause[], lexDocId: string | null) {
+  return transaction((tx) => saveDocumentIn(tx, meta, clauses, lexDocId));
 }

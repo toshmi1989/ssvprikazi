@@ -18,7 +18,8 @@ export const MODEL_OPTIONS = [
 export async function getSettings(): Promise<PlatformSettings> {
   const rows = await query<{ key: string; value: string }>("select key, value from settings");
   const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
-  return { apiKey: map.api_key ?? "", model: map.model ?? DEFAULT_MODEL };
+  // ключ из «Настроек» важнее переменной окружения ANTHROPIC_API_KEY (запасной вариант)
+  return { apiKey: map.api_key || process.env.ANTHROPIC_API_KEY || "", model: map.model ?? DEFAULT_MODEL };
 }
 
 export async function setSetting(key: string, value: string) {

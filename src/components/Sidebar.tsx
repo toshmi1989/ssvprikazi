@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { logout } from "@/app/login/actions";
 
 const items: { href: string; label: string; soon?: boolean }[] = [
   { href: "/", label: "Главная" },
@@ -32,6 +33,9 @@ export function Sidebar() {
           ),
         )}
       </nav>
+      <form action={logout} className="mt-8 px-3">
+        <button className="text-xs text-stone-400 hover:text-stone-700">Выйти</button>
+      </form>
     </aside>
   );
 }

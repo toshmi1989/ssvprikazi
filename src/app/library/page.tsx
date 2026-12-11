@@ -4,7 +4,7 @@ import { uploadRegulation, toggleDocument } from "./actions";
 
 export const dynamic = "force-dynamic";
 
-type Doc = { is_active: boolean; id: number; slug: string; short_name: string; title: string; kind: string; edition_note: string | null; lex_doc_id: string | null; n: string };
+type Doc = { is_active: boolean; id: number; slug: string; short_name: string; title: string; kind: string; edition_note: string | null; lex_doc_id: string | null; n: number };
 type Hit = { id: number; short_name: string; heading_path: string | null; text: string; anchor_id: string | null; lex_doc_id: string | null };
 
 export default async function Library({ searchParams }: PageProps<"/library">) {
@@ -12,7 +12,7 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
   const q = (Array.isArray(sp.q) ? sp.q[0] : sp.q)?.trim() ?? "";
 
   const docs = await query<Doc>(
-    `select d.*, (select count(*) from clauses c where c.document_id = d.id) n
+    `select d.*, (select count(*)::int from clauses c where c.document_id = d.id) n
      from documents d order by d.id`,
   );
   const hits: Hit[] = q ? (await textSearch(q, 30)).map((c) => ({ id: c.id, short_name: c.short_name, heading_path: c.heading_path, text: c.text, anchor_id: c.anchor_id, lex_doc_id: c.lex_doc_id })) : [];

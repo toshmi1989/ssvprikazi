@@ -1,0 +1,13 @@
+{
+  "slug": "prikaz",
+  "name": "Буйруқ — наставник по приказам",
+  "description": "Личный наставник для подготовки и рецензии проектов приказов и НПА: проверка по регуляторике и по lex.uz.",
+  "icon": "📜",
+  "repo": "git@github-prikaz:toshmi1989/ssvprikazi.git",
+  "branch": "main",
+  "service": "web",
+  "port": 3000,
+  "health": "/healthz",
+  "env_template": ".env.example",
+  "required_env": ["APP_PASSWORD", "SESSION_SECRET"]
+}

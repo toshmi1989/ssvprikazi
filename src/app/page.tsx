@@ -5,8 +5,8 @@ import { getSettings } from "@/lib/settings";
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  const [{ docs, paras }] = await query<{ docs: string; paras: string }>(
-    "select (select count(*) from documents where is_active) docs, (select count(*) from clauses) paras",
+  const [{ docs, paras }] = await query<{ docs: number; paras: number }>(
+    "select (select count(*)::int from documents where is_active) docs, (select count(*)::int from clauses) paras",
   );
   const { apiKey, model } = await getSettings();
 

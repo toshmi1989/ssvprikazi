@@ -1,5 +1,6 @@
 "use server";
 
+import { requireAuth } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { query } from "@/lib/db";
@@ -46,6 +47,7 @@ async function checkRefs(draftId: number, content: string): Promise<RefResult[]>
 const msg = (e: unknown) => (e instanceof Error ? e.message : "Неизвестная ошибка");
 
 export async function createDraft(formData: FormData) {
+  await requireAuth();
   const type = String(formData.get("doc_type") ?? "");
   const brief = String(formData.get("brief") ?? "").trim();
   let title = String(formData.get("title") ?? "").trim();
@@ -70,17 +72,20 @@ export async function createDraft(formData: FormData) {
 }
 
 export async function saveDraft(id: number, title: string, content: string) {
+  await requireAuth();
   await query("update drafts set title = $2, content = $3, updated_at = now() where id = $1", [id, title || "Без названия", content]);
   return { ok: true as const };
 }
 
 export async function deleteDraft(id: number) {
+  await requireAuth();
   await query("delete from drafts where id = $1", [id]);
   revalidatePath("/drafts");
   redirect("/drafts");
 }
 
 export async function runReview(id: number, title: string, content: string) {
+  await requireAuth();
   try {
     await saveDraft(id, title, content);
     await snapshot(id, content, "Перед проверкой");
@@ -128,6 +133,7 @@ export async function runReview(id: number, title: string, content: string) {
 
 /** Принять замечание: заменить фрагмент на итоговую формулировку (предложенную или вашу). */
 export async function applyFinding(draftId: number, findingId: number, currentContent: string, finalText: string) {
+  await requireAuth();
   const [f] = await query<{ id: number; quote: string | null; suggestion: string | null }>(
     "select f.id, f.quote, f.suggestion from findings f join reviews r on r.id=f.review_id where f.id=$1 and r.draft_id=$2",
     [findingId, draftId],
@@ -156,6 +162,7 @@ export async function applyFinding(draftId: number, findingId: number, currentCo
 }
 
 export async function rejectFinding(draftId: number, findingId: number) {
+  await requireAuth();
   await query(
     `update findings set status='rejected', decided_at=now()
      where id=$1 and review_id in (select id from reviews where draft_id=$2)`,
@@ -166,6 +173,7 @@ export async function rejectFinding(draftId: number, findingId: number) {
 }
 
 export async function restoreVersion(draftId: number, versionId: number, currentContent: string) {
+  await requireAuth();
   const [v] = await query<{ content: string }>("select content from draft_versions where id=$1 and draft_id=$2", [versionId, draftId]);
   if (!v) return { error: "Версия не найдена" };
   await snapshot(draftId, currentContent, "До восстановления версии");
@@ -175,6 +183,7 @@ export async function restoreVersion(draftId: number, versionId: number, current
 }
 
 export async function askMentorAction(draftId: number, content: string, question: string) {
+  await requireAuth();
   try {
     const d = await getDraft(draftId);
     const r = await askMentor({ ...d, content }, question);
@@ -194,6 +203,7 @@ export async function askMentorAction(draftId: number, content: string, question
 
 /** Проверка ссылок проекта на другие акты по lex.uz: наличие, статус, реквизиты. */
 export async function runRefChecks(draftId: number, title: string, content: string) {
+  await requireAuth();
   try {
     await saveDraft(draftId, title, content);
     const results = await checkRefs(draftId, content);
