@@ -115,7 +115,7 @@ export async function callTool(
 const norm = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 
 export function lexUrl(c: Pick<ClauseRef, "lex_doc_id" | "anchor_id">) {
-  return c.lex_doc_id && c.anchor_id ? `https://lex.uz/docs/${c.lex_doc_id}#${c.anchor_id}` : null;
+  return c.lex_doc_id ? `https://lex.uz/docs/${c.lex_doc_id}${c.anchor_id ? "#" + c.anchor_id : ""}` : null;
 }
 
 export const toRef = ({ lower: _l, grams: _g, ...c }: IndexedClause): ClauseRef => c;

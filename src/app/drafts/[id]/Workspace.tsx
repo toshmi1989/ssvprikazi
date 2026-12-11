@@ -309,7 +309,11 @@ export function Workspace(props: {
                   <div className="mt-2 text-xs rounded-lg bg-stone-50 border border-stone-200 px-2 py-1">«{r.raw}»</div>
                   {r.title && <div className="mt-2 font-medium">{r.title}</div>}
                   {r.detail && <div className="mt-1 text-stone-600">{r.detail}</div>}
-                  {r.url && <a href={r.url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs text-brand-700 underline">lex.uz да очиш</a>}
+                  {r.url ? (
+                    <a href={r.url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs text-brand-700 underline">lex.uz да очиш ↗</a>
+                  ) : (
+                    <a href={`https://lex.uz/ru/search/nat?query=${encodeURIComponent(r.raw.slice(0, 100))}`} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs text-brand-700 underline">lex.uz да ўзингиз излаш ↗</a>
+                  )}
                 </article>
               );
             })}
@@ -407,15 +411,15 @@ function FindingCard(props: {
         </button>
       )}
       {f.explanation && <p className="mt-2 leading-6 text-stone-600">{f.explanation}</p>}
-      {f.basis === "lex" && f.norm?.url && (
-        <a href={f.norm.url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs text-brand-700 underline">ҳужжатни lex.uz да очиш</a>
+      {f.norm?.url && !f.norm_quote && (
+        <a href={f.norm.url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs text-brand-700 underline">ҳужжатни lex.uz да очиш ↗</a>
       )}
       {f.norm && f.norm_quote && (
         <blockquote className="mt-2 border-l-2 border-emerald-600 pl-3 text-xs text-stone-600">
           «{f.norm_quote}»
           <div className="mt-1 text-stone-500">
             {f.norm.label}{" "}
-            {f.norm.url && <a href={f.norm.url} target="_blank" rel="noreferrer" className="text-brand-700 underline">lex.uz</a>}
+            {f.norm.url && <a href={f.norm.url} target="_blank" rel="noreferrer" className="text-brand-700 underline">lex.uz ↗</a>}
           </div>
         </blockquote>
       )}
