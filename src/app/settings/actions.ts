@@ -2,7 +2,7 @@
 
 import { requireAuth } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
-import { setSetting, MODEL_OPTIONS } from "@/lib/settings";
+import { setSetting, MODEL_OPTIONS, DEPTH_OPTIONS } from "@/lib/settings";
 
 export async function saveSettings(formData: FormData) {
   await requireAuth();
@@ -14,6 +14,10 @@ export async function saveSettings(formData: FormData) {
   if (key) await setSetting("api_key", key);
   const chosen = custom || model;
   if (chosen && (custom || MODEL_OPTIONS.some((m) => m.id === chosen))) await setSetting("model", chosen);
+  const light = String(formData.get("light_model") ?? "").trim();
+  if (light && MODEL_OPTIONS.some((m) => m.id === light)) await setSetting("light_model", light);
+  const depth = String(formData.get("depth") ?? "");
+  if (DEPTH_OPTIONS.some((d) => d.id === depth)) await setSetting("depth", depth);
   revalidatePath("/settings");
   revalidatePath("/");
 }

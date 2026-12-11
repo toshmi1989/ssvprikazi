@@ -1,0 +1,147 @@
+import crypto from "node:crypto";
+import { query } from "./db";
+import { askMentor, extractReferences, generateSkeleton, reviewDraft, lexUrl, type Ctx, type ClauseRef } from "./ai";
+import { verifyReference, type RefResult } from "./lex/verify";
+import { refFindings } from "./lex/findings";
+import { DOC_TYPES, staticSkeleton } from "./drafts";
+import { getSettings } from "./settings";
+
+/** Долгие операции с ИИ. Каждая сообщает о ходе работы через ctx.emit: строка состояния в интерфейсе. */
+
+export type Draft = { id: number; title: string; doc_type: string; content: string };
+
+export async function getDraft(id: number) {
+  const [d] = await query<Draft>("select id, title, doc_type, content from drafts where id = $1", [id]);
+  if (!d) throw new Error("Проект не найден");
+  return d;
+}
+
+export async function snapshot(draftId: number, content: string, label: string) {
+  const [last] = await query<{ content: string }>(
+    "select content from draft_versions where draft_id = $1 order by id desc limit 1",
+    [draftId],
+  );
+  if (last?.content === content) return; // не плодим одинаковые версии
+  await query("insert into draft_versions(draft_id, content, label) values ($1,$2,$3)", [draftId, content, label]);
+}
+
+export async function saveDraftRow(id: number, title: string, content: string) {
+  await query("update drafts set title = $2, content = $3, updated_at = now() where id = $1", [id, title || "Без названия", content]);
+}
+
+export const errMsg = (e: unknown) => (e instanceof Error ? e.message : "Неизвестная ошибка");
+
+const aborted = (ctx: Ctx) => {
+  if (ctx.signal?.aborted) throw new Error("Остановлено");
+};
+
+/** Выделить ссылки на акты, проверить по lex.uz и сохранить результат. */
+export async function checkRefs(draftId: number, content: string, ctx: Ctx): Promise<RefResult[]> {
+  const refs = await extractReferences(content, ctx);
+  await query("delete from ref_checks where draft_id = $1", [draftId]);
+  const results: RefResult[] = [];
+  for (const [i, ref] of refs.entries()) {
+    aborted(ctx);
+    ctx.emit({ step: `Проверяю на lex.uz (${i + 1} из ${refs.length})`, detail: ref.raw.slice(0, 90) });
+    const r = await verifyReference(ref);
+    results.push(r);
+    await query(
+      "insert into ref_checks(draft_id, raw, verdict, lex_id, title, url, detail) values ($1,$2,$3,$4,$5,$6,$7)",
+      [draftId, r.raw, r.verdict, r.lex_id, r.title, r.url, r.detail],
+    );
+  }
+  return results;
+}
+
+export async function createDraftJob(input: { doc_type: string; brief: string; title: string; lex: boolean; blank: boolean }, ctx: Ctx) {
+  const { doc_type: type, brief } = input;
+  if (!DOC_TYPES.some((t) => t.id === type)) throw new Error("Выберите вид документа");
+  let content = staticSkeleton(type);
+  const { apiKey } = await getSettings();
+  if (brief && apiKey && !input.blank) {
+    content = await generateSkeleton(type, brief, ctx, { lex: input.lex }); // ошибка ИИ показывается пользователю: он выберет заготовку сам
+  } else {
+    ctx.emit({ step: "Беру базовую заготовку" });
+  }
+  ctx.emit({ step: "Сохраняю проект" });
+  const title = input.title || (brief ? brief.slice(0, 80) : "Новый проект");
+  const [row] = await query<{ id: number }>("insert into drafts(title, doc_type, content) values ($1,$2,$3) returning id", [title, type, content]);
+  await snapshot(row.id, content, "Исходный каркас");
+  return { id: row.id };
+}
+
+export async function reviewJob(input: { id: number; title: string; content: string; force: boolean }, ctx: Ctx) {
+  const { id, title, content } = input;
+  await saveDraftRow(id, title, content);
+  await snapshot(id, content, "Перед проверкой");
+  const d = await getDraft(id);
+  if (d.content.trim().length < 30) throw new Error("Проект пока слишком короткий для проверки.");
+
+  const s = await getSettings();
+  const hash = crypto.createHash("sha256").update([d.doc_type, d.title, d.content, s.model, s.depth].join("\u0001")).digest("hex");
+  if (!input.force) {
+    const [same] = await query<{ id: number }>("select id from reviews where draft_id=$1 and content_hash=$2 limit 1", [id, hash]);
+    if (same) {
+      ctx.emit({ step: "Проект не менялся с прошлой проверки", detail: "показываю прежний результат, токены не потрачены" });
+      return { reused: true as const };
+    }
+  }
+
+  const r = await reviewDraft(d, ctx);
+  aborted(ctx);
+  ctx.emit({ step: "Проверяю цитаты: каждая должна дословно быть в проекте и в норме" });
+  const [rev] = await query<{ id: number }>(
+    `insert into reviews(draft_id, version_id, model, summary, content_hash)
+     values ($1, (select max(id) from draft_versions where draft_id=$1), $2, $3, $4) returning id`,
+    [id, r.model, r.summary, hash],
+  );
+  for (const f of r.findings) {
+    await query(
+      `insert into findings(review_id, severity, quote, problem, suggestion, explanation, basis, norm_clause_id, norm_quote)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [rev.id, f.severity, f.quote, f.problem, f.suggestion, f.explanation, f.basis, f.norm_clause_id, f.norm_quote],
+    );
+  }
+  // Проверка ссылок на lex.uz. Её сбой не должен ломать рецензию: сообщаем о нём отдельным замечанием.
+  let refNote: string | null = null;
+  try {
+    const results = await checkRefs(id, d.content, ctx);
+    for (const f of refFindings(results)) {
+      await query(
+        `insert into findings(review_id, severity, quote, problem, explanation, basis, source_label, source_url)
+         values ($1,$2,$3,$4,$5,'lex',$6,$7)`,
+        [rev.id, f.severity, f.quote, f.problem, f.explanation, f.label, f.url],
+      );
+    }
+  } catch (e) {
+    if (ctx.signal?.aborted) throw e;
+    refNote = errMsg(e);
+  }
+  if (refNote) {
+    await query(
+      `insert into findings(review_id, severity, problem, explanation, basis) values ($1,'advice',$2,$3,'opinion')`,
+      [rev.id, "Ссылки на другие акты не проверены по lex.uz", refNote],
+    );
+  }
+  return { reused: false as const, count: r.findings.length };
+}
+
+export async function mentorJob(input: { id: number; content: string; question: string }, ctx: Ctx) {
+  const d = await getDraft(input.id);
+  const r = await askMentor({ ...d, content: input.content }, input.question, ctx);
+  return {
+    answer: r.answer,
+    sources: r.sources.map((c: ClauseRef) => ({
+      id: c.id,
+      label: `${c.short_name}${c.heading_path ? " › " + c.heading_path : ""}`,
+      text: c.text,
+      url: lexUrl(c),
+    })),
+  };
+}
+
+export async function refsJob(input: { id: number; title: string; content: string }, ctx: Ctx) {
+  await saveDraftRow(input.id, input.title, input.content);
+  const results = await checkRefs(input.id, input.content, ctx);
+  return { count: results.length };
+}

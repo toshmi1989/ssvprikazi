@@ -99,3 +99,18 @@ create index if not exists ref_checks_draft on ref_checks(draft_id);
 -- замечания, основанные на проверке по lex.uz (а не на загруженной регуляторике)
 alter table findings add column if not exists source_label text;
 alter table findings add column if not exists source_url text;
+
+-- Учёт расхода токенов (чтобы видеть, что и сколько стоит)
+create table if not exists usage_log (
+  id serial primary key,
+  at timestamptz not null default now(),
+  kind text not null,             -- review | skeleton | mentor | refs
+  model text not null,
+  input_tokens int not null default 0,
+  output_tokens int not null default 0,
+  cache_read int not null default 0,
+  cache_write int not null default 0
+);
+
+-- Если текст проекта и настройки не менялись, повторная проверка не нужна
+alter table reviews add column if not exists content_hash text;

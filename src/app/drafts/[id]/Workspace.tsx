@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { applyFinding, askMentorAction, deleteDraft, rejectFinding, restoreVersion, runRefChecks, runReview, saveDraft } from "../actions";
+import { applyFinding, deleteDraft, rejectFinding, restoreVersion, saveDraft } from "../actions";
+import { JobProgress, useJob } from "@/components/useJob";
 import { SEVERITY, docTypeLabel } from "@/lib/drafts";
 
 export type FindingView = {
@@ -48,8 +49,10 @@ export function Workspace(props: {
   const [content, setContent] = useState(draft.content);
   const [saved, setSaved] = useState<"saved" | "dirty" | "saving">("saved");
   const [tab, setTab] = useState<Tab>("findings");
-  const [busy, startBusy] = useTransition();
+  const job = useJob();
+  const busy = job.running;
   const [error, setError] = useState<string | null>(null);
+  const [reused, setReused] = useState(false);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const first = useRef(true);
 
@@ -104,17 +107,16 @@ export function Workspace(props: {
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <button
             disabled={busy || !props.aiReady}
-            onClick={() =>
-              startBusy(async () => {
-                setError(null);
-                const r = await runReview(draft.id, title, content);
-                if ("error" in r && r.error) setError(r.error);
-                else { setTab("findings"); router.refresh(); }
-              })
-            }
+            onClick={async () => {
+              setError(null);
+              setTab("findings");
+              const r = await job.run<{ reused: boolean }>("review", { id: draft.id, title, content, force: false });
+              setReused(!!r?.reused);
+              if (r) { setSaved("saved"); router.refresh(); }
+            }}
             className="rounded-lg bg-stone-900 px-4 py-2 text-sm text-white hover:bg-stone-700 disabled:opacity-50"
           >
-            {busy ? "Наставник читает проект…" : "Проверить проект"}
+            {busy ? "Наставник работает…" : "Проверить проект"}
           </button>
           <a href={`/drafts/${draft.id}/export`} className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm hover:bg-stone-100">
             Скачать DOCX
@@ -130,6 +132,21 @@ export function Workspace(props: {
           <p className="mt-2 text-sm text-amber-700">ИИ не подключён: добавьте ключ в «Настройках», чтобы проверять проект.</p>
         )}
         {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
+        {reused && !busy && (
+          <p className="mt-2 text-sm text-stone-600">
+            Проект и настройки те же, что при прошлой проверке, поэтому показан прежний результат.{" "}
+            <button
+              className="underline"
+              onClick={async () => {
+                setReused(false);
+                const r = await job.run("review", { id: draft.id, title, content, force: true });
+                if (r) router.refresh();
+              }}
+            >
+              Проверить заново всё равно
+            </button>
+          </p>
+        )}
       </section>
 
       <aside className="min-w-0">
@@ -149,6 +166,10 @@ export function Workspace(props: {
             </button>
           ))}
         </div>
+
+        {tab !== "mentor" && tab !== "versions" && (
+          <div className="mb-3"><JobProgress job={job} title="Наставник работает" /></div>
+        )}
 
         {tab === "findings" && (
           <div className="space-y-3">
@@ -199,14 +220,11 @@ export function Workspace(props: {
             </p>
             <button
               disabled={busy || !props.aiReady}
-              onClick={() =>
-                startBusy(async () => {
-                  setError(null);
-                  const r = await runRefChecks(draft.id, title, content);
-                  if ("error" in r && r.error) setError(r.error);
-                  else router.refresh();
-                })
-              }
+              onClick={async () => {
+                setError(null);
+                const r = await job.run<{ count: number }>("refs", { id: draft.id, title, content });
+                if (r) router.refresh();
+              }}
               className="rounded-lg bg-stone-900 px-3 py-2 text-sm text-white disabled:opacity-50"
             >
               {busy ? "Проверяю на lex.uz…" : "Проверить ссылки на lex.uz"}
@@ -337,19 +355,15 @@ function FindingCard(props: {
 function Mentor(props: { draftId: number; content: string; aiReady: boolean }) {
   const [q, setQ] = useState("");
   const [log, setLog] = useState<{ q: string; a: string; sources: Source[] }[]>([]);
-  const [err, setErr] = useState<string | null>(null);
-  const [busy, start] = useTransition();
+  const job = useJob();
+  const busy = job.running;
 
   const ideas = ["Что обязательно должно быть в этом документе?", "Как лучше сформулировать преамбулу?", "Что ещё нужно приложить?"];
 
-  function ask(question: string) {
+  async function ask(question: string) {
     if (!question.trim()) return;
-    setErr(null);
-    start(async () => {
-      const r = await askMentorAction(props.draftId, props.content, question);
-      if ("error" in r && r.error) setErr(r.error);
-      else if ("answer" in r) { setLog((l) => [{ q: question, a: r.answer as string, sources: r.sources as Source[] }, ...l]); setQ(""); }
-    });
+    const r = await job.run<{ answer: string; sources: Source[] }>("mentor", { id: props.draftId, content: props.content, question });
+    if (r) { setLog((l) => [{ q: question, a: r.answer, sources: r.sources }, ...l]); setQ(""); job.reset(); }
   }
 
   return (
@@ -368,7 +382,7 @@ function Mentor(props: { draftId: number; content: string; aiReady: boolean }) {
           {busy ? "…" : "Спросить"}
         </button>
       </form>
-      {err && <p className="text-sm text-red-700">{err}</p>}
+      <JobProgress job={job} title="Наставник думает" />
       {log.map((m, i) => (
         <div key={i} className="rounded-xl border border-stone-200 bg-white p-4 text-sm">
           <div className="text-xs text-stone-500">{m.q}</div>

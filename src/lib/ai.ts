@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { nearest, type IndexedClause } from "./clauseIndex";
-import { getSettings } from "./settings";
+import { getSettings, DEPTH_OPTIONS, type Depth } from "./settings";
+import { query } from "./db";
 import { docTypeLabel, docTypeUz, isNormative } from "./drafts";
 import { LEX_TOOLS, executeLexTool } from "./lex/tools";
 
@@ -21,10 +22,90 @@ export class AiNotConfigured extends Error {
   }
 }
 
+/** Сообщение о ходе работы: показывается пользователю в строке состояния. */
+export type Emit = (e: { step: string; detail?: string; chars?: number; found?: number }) => void;
+export type Ctx = { emit: Emit; signal?: AbortSignal };
+export const noCtx: Ctx = { emit: () => {} };
+
 async function client() {
   const s = await getSettings();
   if (!s.apiKey) throw new AiNotConfigured();
-  return { ai: new Anthropic({ apiKey: s.apiKey }), model: s.model };
+  return { ai: new Anthropic({ apiKey: s.apiKey, maxRetries: 1, timeout: 180_000 }), settings: s, model: s.model };
+}
+
+type Usage = { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null };
+async function logUsage(kind: string, model: string, u: Usage | undefined) {
+  if (!u) return;
+  try {
+    await query(
+      "insert into usage_log(kind, model, input_tokens, output_tokens, cache_read, cache_write) values ($1,$2,$3,$4,$5,$6)",
+      [kind, model, u.input_tokens ?? 0, u.output_tokens ?? 0, u.cache_read_input_tokens ?? 0, u.cache_creation_input_tokens ?? 0],
+    );
+  } catch {
+    // учёт расхода не должен ломать работу
+  }
+}
+
+/** Системный промпт и справочный блок помечаются для кеша: повторные обращения по тому же проекту стоят в разы дешевле. */
+const cached = (text: string): Anthropic.TextBlockParam => ({ type: "text", text, cache_control: { type: "ephemeral" } });
+
+/** Модели, которые отвергли принудительный tool_choice: дальше обращаемся к ним в режиме auto. */
+const noForce = new Set<string>();
+
+const isToolChoiceError = (e: unknown) => e instanceof Error && /tool_choice/i.test(e.message);
+
+/**
+ * Вызов с «обязательным» инструментом для структурного ответа. Часть моделей не принимает
+ * tool_choice "tool"/"any" (400): тогда просим тем же инструментом в режиме auto, а если модель
+ * ответила текстом, один раз напоминаем вызвать инструмент.
+ */
+async function callTool(
+  ai: Anthropic,
+  p: { model: string; max_tokens: number; system: Anthropic.TextBlockParam[]; tool: Anthropic.Tool; user: Anthropic.ContentBlockParam[]; kind: string },
+  ctx: Ctx,
+  onProgress?: (snapshot: unknown, chars: number) => void,
+) {
+  const run = async (force: boolean, messages: Anthropic.MessageParam[]) => {
+    const stream = ai.messages.stream(
+      {
+        model: p.model,
+        max_tokens: p.max_tokens,
+        system: p.system,
+        tools: [p.tool],
+        tool_choice: force ? { type: "tool", name: p.tool.name } : { type: "auto" },
+        messages,
+      },
+      { signal: ctx.signal },
+    );
+    let chars = 0;
+    stream.on("inputJson", (d, snap) => {
+      chars += d.length;
+      onProgress?.(snap, chars);
+    });
+    const res = await stream.finalMessage();
+    await logUsage(p.kind, p.model, res.usage);
+    return res;
+  };
+  const first: Anthropic.MessageParam[] = [{ role: "user", content: p.user }];
+  let res: Anthropic.Message;
+  try {
+    res = await run(!noForce.has(p.model), first);
+  } catch (e) {
+    if (!isToolChoiceError(e)) throw e;
+    noForce.add(p.model);
+    res = await run(false, first);
+  }
+  let block = res.content.find((b) => b.type === "tool_use");
+  if (!block) {
+    res = await run(false, [
+      ...first,
+      { role: "assistant", content: res.content.length ? res.content : [{ type: "text", text: "…" }] },
+      { role: "user", content: `Верни результат, вызвав инструмент ${p.tool.name}. Ответ текстом не принимается.` },
+    ]);
+    block = res.content.find((b) => b.type === "tool_use");
+  }
+  if (!block || block.type !== "tool_use") throw new Error("Модель не вернула структурный ответ. Попробуйте ещё раз или выберите другую модель в настройках.");
+  return block.input;
 }
 
 const norm = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
@@ -37,6 +118,7 @@ const toRef = ({ lower: _l, grams: _g, ...c }: IndexedClause): ClauseRef => c;
 
 /** Подбор самых близких абзацев регуляторики по тексту (триграммное сходство, считается в приложении). */
 export async function retrieve(texts: string[], perText = 3, cap = 70): Promise<ClauseRef[]> {
+  if (cap <= 0) return [];
   const seen = new Map<number, ClauseRef>();
   for (const t of texts) {
     const probe = t.slice(0, 400).trim();
@@ -53,10 +135,19 @@ async function typeGuidance(type: string): Promise<ClauseRef[]> {
   return (await nearest(kw, 8)).map(toRef);
 }
 
-function renderClauses(cl: ClauseRef[]) {
+function renderClauses(cl: ClauseRef[], chars = 1200) {
   return cl
-    .map((c) => `[C${c.id}] ${c.short_name}${c.heading_path ? " › " + c.heading_path : ""}\n${c.text.slice(0, 1200)}`)
+    .map((c) => `[C${c.id}] ${c.short_name}${c.heading_path ? " › " + c.heading_path : ""}\n${c.text.slice(0, chars)}`)
     .join("\n\n");
+}
+
+const depthOf = (d: Depth) => DEPTH_OPTIONS.find((x) => x.id === d) ?? DEPTH_OPTIONS[1];
+
+/** Короткая сводка по найденным нормам: «ЎРҚ-682 — 4, №3686 — 3». */
+function sourcesLine(cl: ClauseRef[]) {
+  const by = new Map<string, number>();
+  for (const c of cl) by.set(c.short_name, (by.get(c.short_name) ?? 0) + 1);
+  return [...by].map(([n, k]) => `${n} — ${k}`).join(", ");
 }
 
 
@@ -65,27 +156,59 @@ const LEX_RULES =
   "Ссылайся на акт только после get_act и бери номер, дату и статус оттуда, а не из памяти. Утративший силу акт в проект не предлагай. " +
   "Если инструменты вернули ошибку или ничего не нашли, так и скажи, а в тексте оставь пометку [проверить на lex.uz].";
 
-/** Цикл «модель просит инструмент — код выполняет — модель продолжает». Число запросов к lex.uz ограничено. */
+const TOOL_LABEL = (name: string, input: unknown) => {
+  const a = (input ?? {}) as Record<string, string>;
+  if (name === "find_acts") return `Ищу на lex.uz: ${[a.title, a.number && "№" + a.number, a.text].filter(Boolean).join(", ") || "…"}`;
+  if (name === "get_act") return `Открываю акт ${a.id} на lex.uz: проверяю статус и реквизиты`;
+  return name;
+};
+
+/**
+ * Цикл «модель просит инструмент — код выполняет — модель продолжает». Число запросов к lex.uz ограничено.
+ * Справочный блок (user) кешируется: каждый следующий ход цикла перечитывает его по цене кеша, а не полной.
+ */
 async function withLexTools(
   ai: Anthropic,
   model: string,
   system: string,
-  user: string,
+  user: { cached: string; tail: string },
   maxTokens: number,
-  maxTurns = 6,
+  kind: string,
+  ctx: Ctx,
+  maxTurns = 4,
 ): Promise<string> {
-  const messages: Anthropic.MessageParam[] = [{ role: "user", content: user }];
+  const messages: Anthropic.MessageParam[] = [
+    { role: "user", content: [cached(user.cached), { type: "text", text: user.tail }] },
+  ];
   const textOf = (c: Anthropic.ContentBlock[]) => c.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
+  const sys = [cached(system)];
+  // maxTurns = 1: инструменты lex.uz отключены (экономия: без них не нужен цикл и описание инструментов)
+  const tools = maxTurns <= 1 ? undefined : LEX_TOOLS.map((t, i, arr) => (i === arr.length - 1 ? { ...t, cache_control: { type: "ephemeral" as const } } : t));
   let calls = 0;
-  for (let turn = 0; turn < maxTurns; turn++) {
-    const res = await ai.messages.create({ model, max_tokens: maxTokens, system, tools: LEX_TOOLS, messages });
+  const turn = async (extra: Partial<Anthropic.MessageCreateParamsNonStreaming> = {}) => {
+    const stream = ai.messages.stream({ model, max_tokens: maxTokens, system: sys, tools, messages, ...extra }, { signal: ctx.signal });
+    let chars = 0;
+    stream.on("text", (d) => {
+      chars += d.length;
+      ctx.emit({ step: "Пишу текст", chars });
+    });
+    const res = await stream.finalMessage();
+    await logUsage(kind, model, res.usage);
+    return res;
+  };
+  for (let t = 0; t < maxTurns; t++) {
+    const res = await turn();
     if (res.stop_reason !== "tool_use") return textOf(res.content);
     messages.push({ role: "assistant", content: res.content });
     const results: Anthropic.ToolResultBlockParam[] = [];
     for (const b of res.content) {
       if (b.type !== "tool_use") continue;
       calls++;
-      const out = calls > 12 ? "Лимит запросов к lex.uz исчерпан. Заверши ответ с пометками [проверить на lex.uz]." : await executeLexTool(b.name, b.input);
+      ctx.emit({ step: TOOL_LABEL(b.name, b.input) });
+      const out =
+        calls > 8
+          ? "Лимит запросов к lex.uz исчерпан. Заверши ответ с пометками [проверить на lex.uz]."
+          : await executeLexTool(b.name, b.input);
       results.push({ type: "tool_result", tool_use_id: b.id, content: out });
     }
     messages.push({ role: "user", content: results });
@@ -93,8 +216,8 @@ async function withLexTools(
   // лимит ходов: просим закончить без новых запросов
   const last = messages[messages.length - 1];
   last.content = [...(last.content as Anthropic.ToolResultBlockParam[]), { type: "text", text: "Заверши ответ сейчас, без новых запросов." }];
-  const res = await ai.messages.create({ model, max_tokens: maxTokens, system, tools: LEX_TOOLS, tool_choice: { type: "none" }, messages });
-  return textOf(res.content);
+  ctx.emit({ step: "Дописываю итоговый текст" });
+  return textOf((await turn({ tool_choice: { type: "none" } })).content);
 }
 
 const MENTOR =
@@ -176,39 +299,49 @@ const FINDINGS_TOOL = {
   },
 };
 
-export async function reviewDraft(draft: { title: string; doc_type: string; content: string }) {
-  const { ai, model } = await client();
+export async function reviewDraft(draft: { title: string; doc_type: string; content: string }, ctx: Ctx = noCtx) {
+  const { ai, model, settings } = await client();
+  const dp = depthOf(settings.depth);
+  ctx.emit({ step: "Читаю проект", detail: `${draft.content.length.toLocaleString("ru")} знаков` });
   const paragraphs = draft.content.split(/\n+/).map((p) => p.trim()).filter((p) => p.length > 20).slice(0, 40);
-  const [near, guide] = await Promise.all([retrieve(paragraphs), typeGuidance(draft.doc_type)]);
+  ctx.emit({ step: "Вспоминаю нормы: ищу самые близкие пункты в регуляторике" });
+  const [near, guide] = await Promise.all([retrieve(paragraphs, dp.perText, dp.cap), typeGuidance(draft.doc_type)]);
   const map = new Map<number, ClauseRef>();
   for (const c of [...guide, ...near]) map.set(c.id, c);
-  const clauses = [...map.values()];
+  const clauses = [...map.values()].slice(0, dp.cap + 8);
+  ctx.emit({ step: "Нормы подобраны", detail: `${clauses.length} пунктов (${sourcesLine(clauses)})` });
 
   const note = isNormative(draft.doc_type)
     ? ""
     : "\nВАЖНО: загруженная регуляторика описывает нормативно-правовые акты, а не этот вид документа. Для кадровых и иных приказов опоры в ней почти нет: бери basis только если норма применима по смыслу, иначе давай замечание как мнение и скажи об этом в итоге.";
 
-  const res = await ai.messages.create({
-    model,
-    max_tokens: 8000,
-    system: MENTOR + note,
-    tools: [FINDINGS_TOOL],
-    tool_choice: { type: "tool", name: FINDINGS_TOOL.name },
-    messages: [
-      {
-        role: "user",
-        content:
-          `Вид документа: ${docTypeLabel(draft.doc_type)}\nНазвание: ${draft.title}\n\n` +
-          `=== ПРОЕКТ ===\n${draft.content}\n\n=== РЕГУЛЯТОРИКА (единственная допустимая опора) ===\n${renderClauses(clauses)}\n\n` +
-          "Проверь проект: структура и реквизиты, юридико-техническое оформление, формулировки, соответствие приведённым нормам. " +
-          "Давай только замечания, которые действительно нужны; не повторяйся. Сначала самые важные.",
-      },
-    ],
-  });
-
-  const block = res.content.find((b) => b.type === "tool_use");
-  if (!block || block.type !== "tool_use") throw new Error("Модель не вернула результат рецензии");
-  const out = block.input as { summary?: string; findings?: RawFinding[] };
+  ctx.emit({ step: `Сверяю проект с нормами (${model})`, detail: "обычно 20–60 секунд" });
+  const out = (await callTool(
+    ai,
+    {
+      model,
+      kind: "review",
+      max_tokens: 8000,
+      system: [cached(MENTOR + note)],
+      tool: FINDINGS_TOOL,
+      // порядок важен для кеша: сначала справочник (стабилен между проверками), затем проект
+      user: [
+        cached(`=== РЕГУЛЯТОРИКА (единственная допустимая опора) ===\n${renderClauses(clauses, dp.clauseChars)}`),
+        {
+          type: "text",
+          text:
+            `Вид документа: ${docTypeLabel(draft.doc_type)}\nНазвание: ${draft.title}\n\n=== ПРОЕКТ ===\n${draft.content}\n\n` +
+            "Проверь проект: структура и реквизиты, юридико-техническое оформление, формулировки, соответствие приведённым нормам. " +
+            "Давай только замечания, которые действительно нужны; не повторяйся. Сначала самые важные.",
+        },
+      ],
+    },
+    ctx,
+    (snap, chars) => {
+      const n = (snap as { findings?: unknown[] } | null)?.findings?.length ?? 0;
+      ctx.emit({ step: `Сверяю проект с нормами (${model})`, found: n, chars });
+    },
+  )) as { summary?: string; findings?: RawFinding[] };
   return {
     model,
     summary: out.summary ?? "",
@@ -217,21 +350,33 @@ export async function reviewDraft(draft: { title: string; doc_type: string; cont
 }
 
 /** Вопрос наставнику по текущему проекту. */
-export async function askMentor(draft: { title: string; doc_type: string; content: string }, question: string) {
-  const { ai, model } = await client();
-  const [near, guide] = await Promise.all([retrieve([question, ...draft.content.split(/\n+/).slice(0, 6)], 4, 30), typeGuidance(draft.doc_type)]);
+export async function askMentor(draft: { title: string; doc_type: string; content: string }, question: string, ctx: Ctx = noCtx) {
+  const { ai, model, settings } = await client();
+  const dp = depthOf(settings.depth);
+  ctx.emit({ step: "Вспоминаю нормы по вашему вопросу" });
+  const [near, guide] = await Promise.all([
+    retrieve([question, ...draft.content.split(/\n+/).slice(0, 6)], dp.perText + 1, Math.round(dp.cap * 0.5)),
+    typeGuidance(draft.doc_type),
+  ]);
   const map = new Map<number, ClauseRef>();
-  for (const c of [...guide, ...near]) map.set(c.id, c);
+  for (const c of [...guide.slice(0, 4), ...near]) map.set(c.id, c);
   const clauses = [...map.values()];
+  ctx.emit({ step: "Нормы подобраны", detail: `${clauses.length} пунктов (${sourcesLine(clauses)})` });
 
   const answer = await withLexTools(
     ai,
     model,
     MENTOR +
-      " Отвечай коротко. Когда опираешься на норму из приведённых абзацев, ставь метку [C<id>] сразу после утверждения. Если нужной нормы среди абзацев нет, так и скажи." +
+      " Отвечай коротко. Когда опираешься на норму из приведённых абзацев, ставь метку [C<id>] сразу после утверждения. Если нужной нормы среди абзацев нет, так и скажи. " +
+      "Не используй markdown-разметку (звёздочки, решётки)." +
       LEX_RULES,
-    `Вид документа: ${docTypeLabel(draft.doc_type)}\n\n=== ПРОЕКТ (текущий) ===\n${draft.content.slice(0, 12000)}\n\n=== РЕГУЛЯТОРИКА ===\n${renderClauses(clauses)}\n\n=== ВОПРОС ===\n${question}`,
+    {
+      cached: `Вид документа: ${docTypeLabel(draft.doc_type)}\n\n=== РЕГУЛЯТОРИКА ===\n${renderClauses(clauses, dp.clauseChars)}\n\n=== ПРОЕКТ (текущий) ===\n${draft.content.slice(0, 12000)}`,
+      tail: `=== ВОПРОС ===\n${question}`,
+    },
     2500,
+    "mentor",
+    ctx,
   );
   const cited = new Set([...answer.matchAll(/\[C(\d+)\]/g)].map((m) => Number(m[1])));
   const sources = clauses.filter((c) => cited.has(c.id));
@@ -239,22 +384,40 @@ export async function askMentor(draft: { title: string; doc_type: string; conten
 }
 
 /** Каркас проекта под описание ситуации. */
-export async function generateSkeleton(type: string, brief: string) {
-  const { ai, model } = await client();
-  const [near, guide] = await Promise.all([retrieve([brief], 6, 30), typeGuidance(type)]);
+export async function generateSkeleton(type: string, brief: string, ctx: Ctx = noCtx, opts: { lex?: boolean } = {}) {
+  const { ai, model, settings } = await client();
+  const dp = depthOf(settings.depth);
+  ctx.emit({ step: "Читаю описание", detail: `${brief.length} знаков, вид: ${docTypeLabel(type)}` });
+  ctx.emit({ step: "Вспоминаю нормы: что регуляторика говорит о таком документе" });
+  const [near, guide] = await Promise.all([retrieve([brief], dp.perText + 3, Math.round(dp.cap * 0.6)), typeGuidance(type)]);
   const map = new Map<number, ClauseRef>();
   for (const c of [...guide, ...near]) map.set(c.id, c);
-  return withLexTools(
+  const clauses = [...map.values()];
+  ctx.emit({ step: "Нормы подобраны", detail: `${clauses.length} пунктов (${sourcesLine(clauses)})` });
+  ctx.emit({ step: `Составляю каркас (${model})` });
+  const text = await withLexTools(
     ai,
     model,
     MENTOR +
       " Составь каркас проекта документа на узбекском (кириллица): реквизиты, название, преамбула, нумерованные пункты. " +
-      "Неизвестные данные оставляй в квадратных скобках [ ... ]. Не придумывай номера и даты актов: на другие акты ссылайся только по данным lex.uz. " +
-      "Выведи только текст проекта, без пояснений." +
-      LEX_RULES,
-    `Вид документа: ${docTypeLabel(type)}\nЧто нужно оформить: ${brief}\n\n=== РЕГУЛЯТОРИКА ===\n${renderClauses([...map.values()])}`,
+      "Неизвестные данные оставляй в квадратных скобках [ ... ]. Не придумывай номера и даты актов. " +
+      "Пиши обычным текстом без markdown: никаких звёздочек, решёток и таблиц. Выведи только текст проекта, без пояснений." +
+      (opts.lex === false ? " Инструменты lex.uz не используй: где нужна ссылка на акт, оставь пометку [проверить на lex.uz]." : LEX_RULES),
+    {
+      cached: `=== РЕГУЛЯТОРИКА ===\n${renderClauses(clauses, dp.clauseChars)}`,
+      tail: `Вид документа: ${docTypeLabel(type)}\nЧто нужно оформить: ${brief}`,
+    },
     4000,
+    "skeleton",
+    ctx,
+    opts.lex === false ? 1 : 4,
   );
+  return stripMarkdown(text);
+}
+
+/** Поле редактирования простое, поэтому разметка модели («**жирный**», «# заголовок») только мешает. */
+export function stripMarkdown(t: string) {
+  return t.replace(/\*\*([\s\S]+?)\*\*/g, "$1").replace(/^#{1,6}\s+/gm, "").replace(/^\s*[-*]\s+(?=\S)/gm, "— ").trim();
 }
 
 const REFS_TOOL = {
@@ -282,23 +445,37 @@ const REFS_TOOL = {
   },
 };
 
-/** Модель только выделяет ссылки на акты; проверку по lex.uz делает код. */
-export async function extractReferences(draft: string) {
-  const { ai, model } = await client();
-  const res = await ai.messages.create({
-    model,
-    max_tokens: 4000,
-    system:
-      "Ты извлекаешь из проекта нормативного акта Республики Узбекистан ссылки на ДРУГИЕ акты (законы, указы, постановления, приказы и т. д.). " +
-      "Ничего не добавляй от себя: номера и даты только те, что есть в тексте. Если даты или номера нет, оставь поле пустым. " +
-      "Дату переведи в формат ДД.ММ.ГГГГ только когда она записана в проекте полностью. Одна и та же ссылка не должна повторяться.",
-    tools: [REFS_TOOL],
-    tool_choice: { type: "tool", name: REFS_TOOL.name },
-    messages: [{ role: "user", content: draft.slice(0, 40000) }],
-  });
-  const block = res.content.find((b) => b.type === "tool_use");
-  if (!block || block.type !== "tool_use") return [];
-  const refs = ((block.input as { references?: Record<string, string>[] }).references ?? []) as {
+const REF_HINT = /№|\bN\s?\d|-сон|-son|рақам|raqam|номер|\d{1,2}[.\s]\d{1,2}[.\s]\d{4}|йил|yil|года|ПҚ|ПФ|ЎРҚ|ЎРК|ПП-|УП-/i;
+
+/** Модель только выделяет ссылки на акты; проверку по lex.uz делает код. Работает лёгкая модель и только по абзацам, похожим на ссылки. */
+export async function extractReferences(draft: string, ctx: Ctx = noCtx) {
+  const { ai, settings } = await client();
+  const model = settings.lightModel;
+  const paras = draft.split(/\n+/).map((p) => p.trim()).filter((p) => p && REF_HINT.test(p));
+  if (paras.length === 0) {
+    ctx.emit({ step: "Ссылок на другие акты в тексте не видно" });
+    return [];
+  }
+  ctx.emit({ step: "Ищу в проекте ссылки на другие акты", detail: `${paras.length} абзацев с реквизитами (${model})` });
+  const input = await callTool(
+    ai,
+    {
+      model,
+      kind: "refs",
+      max_tokens: 3000,
+      system: [
+        cached(
+          "Ты извлекаешь из проекта нормативного акта Республики Узбекистан ссылки на ДРУГИЕ акты (законы, указы, постановления, приказы и т. д.). " +
+            "Ничего не добавляй от себя: номера и даты только те, что есть в тексте. Если даты или номера нет, оставь поле пустым. " +
+            "Дату переведи в формат ДД.ММ.ГГГГ только когда она записана в проекте полностью. Одна и та же ссылка не должна повторяться.",
+        ),
+      ],
+      tool: REFS_TOOL,
+      user: [{ type: "text", text: paras.join("\n").slice(0, 30000) }],
+    },
+    ctx,
+  );
+  const refs = ((input as { references?: Record<string, string>[] }).references ?? []) as {
     raw: string; number?: string; date?: string; mj_number?: string; title_hint?: string;
   }[];
   const seen = new Set<string>();
