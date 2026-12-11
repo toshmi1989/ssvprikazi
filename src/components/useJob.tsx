@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Orb } from "./Orb";
 
 export type JobStep = { label: string; detail?: string; chars?: number; found?: number; done: boolean };
 type Event =
@@ -56,7 +57,7 @@ export function useJob() {
         signal: ac.signal,
       });
       if (!res.ok || !res.body) {
-        setError(res.status === 401 ? "Сессия закончилась: войдите заново." : `Ошибка сервера (${res.status})`);
+        setError(res.status === 401 ? "Сессия тугади: қайта киринг." : `Сервер хатоси (${res.status})`);
         return null;
       }
       const reader = res.body.getReader();
@@ -73,10 +74,10 @@ export function useJob() {
           if (line) onEvent(JSON.parse(line) as Event);
         }
       }
-      if (result === null) setError((e) => e ?? "Соединение прервалось до конца работы. Попробуйте ещё раз.");
+      if (result === null) setError((e) => e ?? "Алоқа иш тугамасидан узилди. Яна уриниб кўринг.");
     } catch (e) {
-      if ((e as Error).name === "AbortError") setError("Остановлено.");
-      else setError("Нет связи с сервером. Попробуйте ещё раз.");
+      if ((e as Error).name === "AbortError") setError("Тўхтатилди.");
+      else setError("Сервер билан алоқа йўқ. Яна уриниб кўринг.");
     } finally {
       setRunning(false);
       abort.current = null;
@@ -91,36 +92,61 @@ export function useJob() {
 
 export type Job = ReturnType<typeof useJob>;
 
+const WAIT_HINTS = ["Матнни ўқияпман", "Меъёрлар билан солиштиряпман", "Ибораларни тарозига солаяпман", "Асосларни излаяпман", "Деярли тайёр"];
+
+/** Строка состояния: шар устоза, шаги, таймер. */
 export function JobProgress({ job, title }: { job: Job; title?: string }) {
-  if (!job.running && job.steps.length === 0) return null;
+  const [hint, setHint] = useState(0);
+  useEffect(() => {
+    if (!job.running) return;
+    const t = setInterval(() => setHint((h) => (h + 1) % WAIT_HINTS.length), 2800);
+    return () => clearInterval(t);
+  }, [job.running]);
+
+  const [open, setOpen] = useState(false);
+  useEffect(() => { if (job.running) setOpen(false); }, [job.running]);
+  if (!job.running && job.steps.length === 0 && !job.error) return null;
+  const active = job.steps.find((s) => !s.done);
+  const finished = !job.running && !job.error && job.steps.length > 0;
+  if (finished && !open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="animate-fade-in flex w-full items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-left text-xs text-emerald-800 transition-colors hover:bg-emerald-100">
+        <span className="animate-pop">✓</span> Устоз иши тугади · {job.elapsed} с <span className="ml-auto text-emerald-600">қадамларни кўрсатиш</span>
+      </button>
+    );
+  }
   return (
-    <div className="rounded-xl border border-stone-200 bg-white p-4 text-sm" role="status" aria-live="polite">
-      <div className="flex items-center justify-between gap-3">
-        <div className="font-medium">{title ?? "Наставник работает"}</div>
-        <div className="flex items-center gap-3 text-xs text-stone-500">
-          <span>{job.elapsed} с</span>
-          {job.running && (
-            <button type="button" onClick={job.cancel} className="underline hover:text-stone-800">остановить</button>
-          )}
+    <div className="animate-pop overflow-hidden rounded-2xl border border-brand-200 bg-white shadow-sm" role="status" aria-live="polite">
+      {job.running && <div className="bar-busy h-1" />}
+      <div className="p-4 text-sm">
+        <div className="flex items-center gap-3">
+          <Orb size={30} busy={job.running} />
+          <div className="min-w-0 flex-1">
+            <div className="font-medium">{title ?? "Устоз ишлаяпти"}</div>
+            {job.running && <div className="text-xs text-stone-500 truncate">{active?.found ? `${active.found} та изоҳ топилди…` : WAIT_HINTS[hint]}<span className="inline-block w-0 overflow-hidden align-bottom animate-dots">…</span></div>}
+          </div>
+          <div className="flex items-center gap-3 text-xs text-stone-500 tabular-nums">
+            <span>{job.elapsed} с</span>
+            {job.running && <button type="button" onClick={job.cancel} className="rounded-full border border-stone-300 px-2.5 py-0.5 hover:bg-stone-100 transition-colors">тўхтатиш</button>}
+          </div>
         </div>
+        <ol className="mt-3 space-y-2 border-l border-stone-200 pl-4 ml-3.5">
+          {job.steps.map((s, i) => (
+            <li key={i} className="animate-slide-in relative">
+              <span className="absolute -left-[1.45rem] top-0.5 flex size-4 items-center justify-center rounded-full bg-white">
+                {s.done ? <span className="text-emerald-600 animate-pop text-xs">✓</span> : job.running ? <span className="inline-block size-3 animate-spin rounded-full border-2 border-brand-200 border-t-brand-600" /> : <span className="text-stone-400">•</span>}
+              </span>
+              <span className={s.done ? "text-stone-500" : "text-stone-900"}>
+                {s.label}
+                {s.detail && <span className="block text-xs text-stone-500">{s.detail}</span>}
+                {!s.done && s.chars != null && s.chars > 0 && s.found == null && <span className="block text-xs text-stone-500">ёзилган белгилар: {s.chars.toLocaleString("ru")}</span>}
+              </span>
+            </li>
+          ))}
+          {job.running && job.steps.length === 0 && <li className="text-stone-500">Уланяпман…</li>}
+        </ol>
+        {job.error && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-700">{job.error}</p>}
       </div>
-      <ol className="mt-3 space-y-2">
-        {job.steps.map((s, i) => (
-          <li key={i} className="flex gap-2">
-            <span className="mt-0.5 w-4 shrink-0 text-center">
-              {s.done ? <span className="text-emerald-600">✓</span> : job.running ? <span className="inline-block size-3 animate-spin rounded-full border-2 border-stone-300 border-t-stone-800" /> : <span className="text-stone-400">•</span>}
-            </span>
-            <span className={s.done ? "text-stone-500" : "text-stone-900"}>
-              {s.label}
-              {s.detail && <span className="block text-xs text-stone-500">{s.detail}</span>}
-              {!s.done && s.found != null && s.found > 0 && <span className="block text-xs text-stone-500">найдено замечаний: {s.found}</span>}
-              {!s.done && s.chars != null && s.chars > 0 && s.found == null && <span className="block text-xs text-stone-500">написано знаков: {s.chars.toLocaleString("ru")}</span>}
-            </span>
-          </li>
-        ))}
-        {job.running && job.steps.length === 0 && <li className="text-stone-500">Подключаюсь…</li>}
-      </ol>
-      {job.error && <p className="mt-3 text-red-700">{job.error}</p>}
     </div>
   );
 }

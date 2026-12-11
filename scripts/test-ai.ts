@@ -74,7 +74,7 @@ async function main() {
   assert.equal(r.findings[0].quote, null);
   assert.ok(calls.some((c) => c.tool_choice?.type === "tool"), "сначала пробуем принудительный режим");
   assert.ok(calls.some((c) => c.tool_choice?.type === "auto"), "после 400 переходим на auto");
-  assert.ok(steps.some((s) => s.startsWith("Сверяю проект")), "есть сообщения о ходе работы");
+  assert.ok(steps.some((s) => s.startsWith("Лойиҳани меъёрлар билан")), "есть сообщения о ходе работы");
   // повторный вызов уже не пробует принудительный режим
   calls.length = 0;
   await reviewDraft({ title: "t", doc_type: "other", content: "Сарлавҳа\n\nБиринчи банд матни етарлича узун ёзилган." });
@@ -107,9 +107,10 @@ async function main() {
   mode = "skeleton";
   const st: string[] = [];
   const sk = await generateSkeleton("minister_order", "рентген кабинет тартиби", { emit: (e) => st.push(e.step) });
-  assert.ok(st.some((s) => s.startsWith("Ищу на lex.uz")), "видно, что ищем на lex.uz: " + st.join(" | "));
+  assert.ok(st.some((s) => s.startsWith("lex.uz дан излаяпман")), "видно, что ищем на lex.uz: " + st.join(" | "));
   assert.ok(!sk.includes("**") && !sk.includes("#"), "markdown убран: " + sk);
   assert.ok(sk.includes("— банд"));
+  assert.equal(stripMarkdown("Матн\n---\n*[Эслатма]* охири *курсив* бор"), "Матн\n\n[Эслатма] охири курсив бор");
   calls.length = 0;
   await generateSkeleton("minister_order", "рентген", undefined, { lex: false });
   assert.ok(!calls[0].tools, "без lex инструменты не передаются");

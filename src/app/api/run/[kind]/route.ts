@@ -13,14 +13,14 @@ export async function POST(req: Request, ctx: { params: Promise<{ kind: string }
   try {
     await requireAuth();
   } catch {
-    return new Response("Не авторизован", { status: 401 });
+    return new Response("Тизимга кирилмаган", { status: 401 });
   }
   const { kind } = await ctx.params;
   let b: Record<string, unknown>;
   try {
     b = await req.json();
   } catch {
-    return new Response("Некорректный запрос", { status: 400 });
+    return new Response("Нотўғри сўров", { status: 400 });
   }
   const str = (k: string) => String(b[k] ?? "");
   const num = (k: string) => Number(b[k]);
@@ -46,11 +46,20 @@ export async function POST(req: Request, ctx: { params: Promise<{ kind: string }
         } else if (kind === "review") {
           result = await reviewJob({ id: num("id"), title: str("title"), content: str("content"), force: b.force === true }, jobCtx);
         } else if (kind === "mentor") {
-          result = await mentorJob({ id: num("id"), content: str("content"), question: str("question") }, jobCtx);
+          result = await mentorJob(
+            {
+              id: num("id"),
+              content: str("content"),
+              question: str("question"),
+              lex: b.lex === true,
+              history: (Array.isArray(b.history) ? b.history : []).slice(-3).map((h: { q?: unknown; a?: unknown }) => ({ q: String(h.q ?? "").slice(0, 500), a: String(h.a ?? "").slice(0, 800) })),
+            },
+            jobCtx,
+          );
         } else if (kind === "refs") {
           result = await refsJob({ id: num("id"), title: str("title"), content: str("content") }, jobCtx);
         } else {
-          throw new Error("Неизвестная операция");
+          throw new Error("Номаълум амал");
         }
         send({ type: "done", result });
       } catch (e) {

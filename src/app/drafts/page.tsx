@@ -15,28 +15,28 @@ export default async function Drafts() {
   return (
     <div>
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold tracking-tight">Проекты</h1>
-        <Link href="/drafts/new" className="rounded-lg bg-stone-900 px-4 py-2 text-sm text-white hover:bg-stone-700">
-          Новый проект
+        <h1 className="text-3xl font-semibold tracking-tight">Лойиҳалар</h1>
+        <Link href="/drafts/new" className="btn-primary rounded-xl px-4 py-2 text-sm font-medium text-white">
+          Янги лойиҳа
         </Link>
       </div>
       {rows.length === 0 ? (
-        <p className="mt-8 text-stone-500">Пока пусто. Создайте первый проект, наставник поможет с каркасом.</p>
+        <p className="mt-8 text-stone-500">Ҳозирча бўш. Биринчи лойиҳани яратинг: устоз шакл тайёрлашга ёрдам беради.</p>
       ) : (
         <ul className="mt-6 space-y-3">
           {rows.map((r) => (
-            <li key={r.id}>
-              <Link href={`/drafts/${r.id}`} className="block rounded-xl border border-stone-200 bg-white p-4 hover:border-stone-300">
+            <li key={r.id} className="animate-fade-up" style={{ animationDelay: `${Math.min(rows.indexOf(r), 8) * 50}ms` }}>
+              <Link href={`/drafts/${r.id}`} className="block rounded-2xl border border-stone-200 bg-white/90 p-4 transition-all hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md">
                 <div className="flex justify-between gap-4">
                   <div className="font-medium">{r.title}</div>
                   {Number(r.open_findings) > 0 && (
                     <span className="text-xs rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 shrink-0">
-                      замечаний: {r.open_findings}
+                      {r.open_findings} та изоҳ
                     </span>
                   )}
                 </div>
                 <div className="text-xs text-stone-500 mt-1">
-                  {docTypeLabel(r.doc_type)} · {new Date(r.updated_at).toLocaleString("ru-RU")}
+                  {docTypeLabel(r.doc_type)} · {new Date(r.updated_at).toLocaleString("uz-Cyrl-UZ")}
                 </div>
               </Link>
             </li>

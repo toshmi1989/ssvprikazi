@@ -6,11 +6,11 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   try {
     await requireAuth();
   } catch {
-    return new Response("Не авторизован", { status: 401 });
+    return new Response("Тизимга кирилмаган", { status: 401 });
   }
   const { id } = await ctx.params;
   const [d] = await query<{ title: string; content: string }>("select title, content from drafts where id = $1", [Number(id)]);
-  if (!d) return new Response("Не найдено", { status: 404 });
+  if (!d) return new Response("Топилмади", { status: 404 });
 
   const FONT = "Times New Roman";
   const paras = d.content.split("\n").map((line) => {

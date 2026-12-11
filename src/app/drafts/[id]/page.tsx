@@ -6,8 +6,9 @@ import { Workspace, type FindingView, type VersionView, type RefView } from "./W
 
 export const dynamic = "force-dynamic";
 
-export default async function DraftPage({ params }: PageProps<"/drafts/[id]">) {
+export default async function DraftPage({ params, searchParams }: PageProps<"/drafts/[id]">) {
   const { id: raw } = await params;
+  const sp = await searchParams;
   const id = Number(raw);
   if (!Number.isInteger(id)) notFound();
 
@@ -54,7 +55,7 @@ export default async function DraftPage({ params }: PageProps<"/drafts/[id]">) {
       "select id, label, created_at from draft_versions where draft_id=$1 order by id desc limit 50",
       [id],
     )
-  ).map<VersionView>((v) => ({ id: v.id, label: v.label ?? "Версия", at: new Date(v.created_at).toLocaleString("ru-RU") }));
+  ).map<VersionView>((v) => ({ id: v.id, label: v.label ?? "Версия", at: new Date(v.created_at).toLocaleString("uz-Cyrl-UZ") }));
 
   const refs = await query<RefView & { checked_at: Date }>(
     "select id, raw, verdict, title, url, detail, checked_at from ref_checks where draft_id=$1 order by id",
@@ -68,10 +69,11 @@ export default async function DraftPage({ params }: PageProps<"/drafts/[id]">) {
       draft={draft}
       findings={findings}
       reviewSummary={review?.summary ?? null}
-      reviewMeta={review ? `${review.model ?? ""} · ${new Date(review.created_at).toLocaleString("ru-RU")}` : null}
+      reviewMeta={review ? `${review.model ?? ""} · ${new Date(review.created_at).toLocaleString("uz-Cyrl-UZ")}` : null}
       versions={versions}
       refs={refs}
       aiReady={!!apiKey}
+      autoCheck={sp.check === "1"}
     />
   );
 }

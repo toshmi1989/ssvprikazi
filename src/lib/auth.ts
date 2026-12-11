@@ -47,5 +47,5 @@ export const cookieOptions = {
 export async function requireAuth() {
   if (authDisabled()) return;
   const jar = await cookies();
-  if (!verifyToken(jar.get(SESSION_COOKIE)?.value)) throw new Error("Не авторизован");
+  if (!verifyToken(jar.get(SESSION_COOKIE)?.value)) throw new Error("Тизимга кирилмаган");
 }

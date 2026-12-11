@@ -104,7 +104,7 @@ async function callTool(
     ]);
     block = res.content.find((b) => b.type === "tool_use");
   }
-  if (!block || block.type !== "tool_use") throw new Error("Модель не вернула структурный ответ. Попробуйте ещё раз или выберите другую модель в настройках.");
+  if (!block || block.type !== "tool_use") throw new Error("Модель тузилмали жавоб бермади. Яна уриниб кўринг ёки Созламаларда бошқа модель танланг.");
   return block.input;
 }
 
@@ -154,12 +154,13 @@ function sourcesLine(cl: ClauseRef[]) {
 const LEX_RULES =
   " Если нужно сослаться на другой акт или проверить, действует ли он, используй инструменты find_acts и get_act (живой поиск на lex.uz). " +
   "Ссылайся на акт только после get_act и бери номер, дату и статус оттуда, а не из памяти. Утративший силу акт в проект не предлагай. " +
-  "Если инструменты вернули ошибку или ничего не нашли, так и скажи, а в тексте оставь пометку [проверить на lex.uz].";
+  "Если инструменты вернули ошибку или ничего не нашли, так и скажи, а в тексте оставь пометку [lex.uz да текширинг]. " +
+  "Делай не более 5 обращений к lex.uz, проверяй только то, что действительно нужно для ответа, и не пиши в ответ служебных примечаний о лимитах и инструментах.";
 
 const TOOL_LABEL = (name: string, input: unknown) => {
   const a = (input ?? {}) as Record<string, string>;
-  if (name === "find_acts") return `Ищу на lex.uz: ${[a.title, a.number && "№" + a.number, a.text].filter(Boolean).join(", ") || "…"}`;
-  if (name === "get_act") return `Открываю акт ${a.id} на lex.uz: проверяю статус и реквизиты`;
+  if (name === "find_acts") return `lex.uz дан излаяпман: ${[a.title, a.number && "№" + a.number, a.text].filter(Boolean).join(", ") || "…"}`;
+  if (name === "get_act") return `lex.uz да ${a.id} ҳужжатни очяпман: ҳолат ва реквизитларни текширяпман`;
   return name;
 };
 
@@ -190,7 +191,7 @@ async function withLexTools(
     let chars = 0;
     stream.on("text", (d) => {
       chars += d.length;
-      ctx.emit({ step: "Пишу текст", chars });
+      ctx.emit({ step: "Матнни ёзяпман", chars });
     });
     const res = await stream.finalMessage();
     await logUsage(kind, model, res.usage);
@@ -207,7 +208,7 @@ async function withLexTools(
       ctx.emit({ step: TOOL_LABEL(b.name, b.input) });
       const out =
         calls > 8
-          ? "Лимит запросов к lex.uz исчерпан. Заверши ответ с пометками [проверить на lex.uz]."
+          ? "Лимит запросов к lex.uz исчерпан. Заверши ответ с пометками [lex.uz да текширинг]."
           : await executeLexTool(b.name, b.input);
       results.push({ type: "tool_result", tool_use_id: b.id, content: out });
     }
@@ -216,16 +217,18 @@ async function withLexTools(
   // лимит ходов: просим закончить без новых запросов
   const last = messages[messages.length - 1];
   last.content = [...(last.content as Anthropic.ToolResultBlockParam[]), { type: "text", text: "Заверши ответ сейчас, без новых запросов." }];
-  ctx.emit({ step: "Дописываю итоговый текст" });
+  ctx.emit({ step: "Якуний матнни ёзяпман" });
   return textOf((await turn({ tool_choice: { type: "none" } })).content);
 }
 
 const MENTOR =
   "Ты — наставник и рецензент проектов приказов и нормативно-правовых актов Республики Узбекистан. " +
   "Пользователь — один человек, он сам принимает все решения. Объясняй просто и по делу, как опытный коллега: что не так, почему, как исправить. " +
-  "Тексты норм и проектов — на узбекском (кириллица); свои пояснения пиши по-русски, а предлагаемые формулировки — на языке проекта. " +
+  "ЯЗЫК: все твои пояснения, итоги, замечания и ответы пиши на узбекском языке кириллицей (ўзбек тили, кирилл ёзуви), простым понятным языком. " +
+  "Предлагаемые формулировки для проекта пиши на языке самого проекта (обычно узбекский, кириллица). Нормы и проекты тоже на узбекском. " +
   "Опирайся ТОЛЬКО на приведённые ниже абзацы регуляторики с метками [C<id>]. Никогда не выдумывай нормы, номера пунктов и цитаты. " +
-  "Если опоры в приведённых абзацах нет, прямо скажи, что это твоё мнение, а не норма.";
+  "Если опоры в приведённых абзацах нет, прямо скажи, что это твоё мнение, а не норма. " +
+  "Не используй markdown-разметку: никаких звёздочек, решёток, таблиц и горизонтальных линий.";
 
 export type RawFinding = {
   severity: "critical" | "major" | "minor" | "advice";
@@ -277,7 +280,7 @@ const FINDINGS_TOOL = {
   input_schema: {
     type: "object" as const,
     properties: {
-      summary: { type: "string", description: "Итог для автора: 2-4 предложения, по-русски, с оценкой и главным приоритетом" },
+      summary: { type: "string", description: "Муаллиф учун хулоса: 2-4 жумла, ўзбек тилида (кирилл), умумий баҳо ва асосий устувор вазифа" },
       findings: {
         type: "array",
         items: {
@@ -285,8 +288,8 @@ const FINDINGS_TOOL = {
           properties: {
             severity: { type: "string", enum: ["critical", "major", "minor", "advice"] },
             quote: { type: "string", description: "Дословный фрагмент проекта (до 300 знаков). Пусто, если речь об отсутствующем элементе" },
-            problem: { type: "string", description: "Что не так, одним-двумя предложениями" },
-            explanation: { type: "string", description: "Почему это важно, как сказал бы наставник" },
+            problem: { type: "string", description: "Нима нотўғри: 1-2 жумла, ўзбекча (кирилл)" },
+            explanation: { type: "string", description: "Нега бу муҳим: устоз айтгандек, ўзбекча (кирилл)" },
             suggestion: { type: "string", description: "Готовая формулировка вместо фрагмента (или текст для добавления, если quote пуст)" },
             clause_id: { type: "integer", description: "Число из метки [C<id>] нормы-основания; не указывай, если опоры нет" },
             norm_quote: { type: "string", description: "Дословная цитата из этого абзаца нормы" },
@@ -302,20 +305,20 @@ const FINDINGS_TOOL = {
 export async function reviewDraft(draft: { title: string; doc_type: string; content: string }, ctx: Ctx = noCtx) {
   const { ai, model, settings } = await client();
   const dp = depthOf(settings.depth);
-  ctx.emit({ step: "Читаю проект", detail: `${draft.content.length.toLocaleString("ru")} знаков` });
+  ctx.emit({ step: "Лойиҳани ўқияпман", detail: `${draft.content.length.toLocaleString("ru")} белги` });
   const paragraphs = draft.content.split(/\n+/).map((p) => p.trim()).filter((p) => p.length > 20).slice(0, 40);
-  ctx.emit({ step: "Вспоминаю нормы: ищу самые близкие пункты в регуляторике" });
+  ctx.emit({ step: "Меъёрларни эслаяпман: базадан энг яқин бандларни излаяпман" });
   const [near, guide] = await Promise.all([retrieve(paragraphs, dp.perText, dp.cap), typeGuidance(draft.doc_type)]);
   const map = new Map<number, ClauseRef>();
   for (const c of [...guide, ...near]) map.set(c.id, c);
   const clauses = [...map.values()].slice(0, dp.cap + 8);
-  ctx.emit({ step: "Нормы подобраны", detail: `${clauses.length} пунктов (${sourcesLine(clauses)})` });
+  ctx.emit({ step: "Меъёрлар танланди", detail: `${clauses.length} банд (${sourcesLine(clauses)})` });
 
   const note = isNormative(draft.doc_type)
     ? ""
     : "\nВАЖНО: загруженная регуляторика описывает нормативно-правовые акты, а не этот вид документа. Для кадровых и иных приказов опоры в ней почти нет: бери basis только если норма применима по смыслу, иначе давай замечание как мнение и скажи об этом в итоге.";
 
-  ctx.emit({ step: `Сверяю проект с нормами (${model})`, detail: "обычно 20–60 секунд" });
+  ctx.emit({ step: `Лойиҳани меъёрлар билан солиштиряпман (${model})`, detail: "одатда 20–60 сония" });
   const out = (await callTool(
     ai,
     {
@@ -339,7 +342,7 @@ export async function reviewDraft(draft: { title: string; doc_type: string; cont
     ctx,
     (snap, chars) => {
       const n = (snap as { findings?: unknown[] } | null)?.findings?.length ?? 0;
-      ctx.emit({ step: `Сверяю проект с нормами (${model})`, found: n, chars });
+      ctx.emit({ step: `Лойиҳани меъёрлар билан солиштиряпман (${model})`, found: n, chars });
     },
   )) as { summary?: string; findings?: RawFinding[] };
   return {
@@ -350,10 +353,15 @@ export async function reviewDraft(draft: { title: string; doc_type: string; cont
 }
 
 /** Вопрос наставнику по текущему проекту. */
-export async function askMentor(draft: { title: string; doc_type: string; content: string }, question: string, ctx: Ctx = noCtx) {
+export async function askMentor(
+  draft: { title: string; doc_type: string; content: string },
+  question: string,
+  ctx: Ctx = noCtx,
+  opts: { lex?: boolean; history?: { q: string; a: string }[] } = {},
+) {
   const { ai, model, settings } = await client();
   const dp = depthOf(settings.depth);
-  ctx.emit({ step: "Вспоминаю нормы по вашему вопросу" });
+  ctx.emit({ step: "Саволингизга оид меъёрларни эслаяпман" });
   const [near, guide] = await Promise.all([
     retrieve([question, ...draft.content.split(/\n+/).slice(0, 6)], dp.perText + 1, Math.round(dp.cap * 0.5)),
     typeGuidance(draft.doc_type),
@@ -361,23 +369,27 @@ export async function askMentor(draft: { title: string; doc_type: string; conten
   const map = new Map<number, ClauseRef>();
   for (const c of [...guide.slice(0, 4), ...near]) map.set(c.id, c);
   const clauses = [...map.values()];
-  ctx.emit({ step: "Нормы подобраны", detail: `${clauses.length} пунктов (${sourcesLine(clauses)})` });
+  ctx.emit({ step: "Меъёрлар танланди", detail: `${clauses.length} банд (${sourcesLine(clauses)})` });
 
-  const answer = await withLexTools(
+  const raw = await withLexTools(
     ai,
     model,
     MENTOR +
-      " Отвечай коротко. Когда опираешься на норму из приведённых абзацев, ставь метку [C<id>] сразу после утверждения. Если нужной нормы среди абзацев нет, так и скажи. " +
-      "Не используй markdown-разметку (звёздочки, решётки)." +
-      LEX_RULES,
+      " Отвечай коротко и по делу. Когда опираешься на норму из приведённых абзацев, ставь метку [C<id>] сразу после утверждения. Если нужной нормы среди абзацев нет, так и скажи. " +
+      (opts.lex ? LEX_RULES : " Доступа к lex.uz в этом ответе нет: если для ответа нужно проверить акт, посоветуй включить переключатель «lex.uz дан излаш» и спросить ещё раз."),
     {
       cached: `Вид документа: ${docTypeLabel(draft.doc_type)}\n\n=== РЕГУЛЯТОРИКА ===\n${renderClauses(clauses, dp.clauseChars)}\n\n=== ПРОЕКТ (текущий) ===\n${draft.content.slice(0, 12000)}`,
-      tail: `=== ВОПРОС ===\n${question}`,
+      tail:
+        (opts.history?.length
+          ? "=== ПРЕДЫДУЩИЙ РАЗГОВОР (для контекста) ===\n" + opts.history.map((h) => `Вопрос: ${h.q}\nОтвет: ${h.a.slice(0, 600)}`).join("\n\n") + "\n\n"
+          : "") + `=== ВОПРОС ===\n${question}`,
     },
     2500,
     "mentor",
     ctx,
+    opts.lex ? 4 : 1,
   );
+  const answer = stripMarkdown(raw);
   const cited = new Set([...answer.matchAll(/\[C(\d+)\]/g)].map((m) => Number(m[1])));
   const sources = clauses.filter((c) => cited.has(c.id));
   return { answer, sources };
@@ -387,22 +399,22 @@ export async function askMentor(draft: { title: string; doc_type: string; conten
 export async function generateSkeleton(type: string, brief: string, ctx: Ctx = noCtx, opts: { lex?: boolean } = {}) {
   const { ai, model, settings } = await client();
   const dp = depthOf(settings.depth);
-  ctx.emit({ step: "Читаю описание", detail: `${brief.length} знаков, вид: ${docTypeLabel(type)}` });
-  ctx.emit({ step: "Вспоминаю нормы: что регуляторика говорит о таком документе" });
+  ctx.emit({ step: "Тавсифни ўқияпман", detail: `${brief.length} белги, тури: ${docTypeLabel(type)}` });
+  ctx.emit({ step: "Меъёрларни эслаяпман: база бундай ҳужжат ҳақида нима дейди" });
   const [near, guide] = await Promise.all([retrieve([brief], dp.perText + 3, Math.round(dp.cap * 0.6)), typeGuidance(type)]);
   const map = new Map<number, ClauseRef>();
   for (const c of [...guide, ...near]) map.set(c.id, c);
   const clauses = [...map.values()];
-  ctx.emit({ step: "Нормы подобраны", detail: `${clauses.length} пунктов (${sourcesLine(clauses)})` });
-  ctx.emit({ step: `Составляю каркас (${model})` });
+  ctx.emit({ step: "Меъёрлар танланди", detail: `${clauses.length} банд (${sourcesLine(clauses)})` });
+  ctx.emit({ step: `Ҳужжат шаклини тузяпман (${model})` });
   const text = await withLexTools(
     ai,
     model,
     MENTOR +
       " Составь каркас проекта документа на узбекском (кириллица): реквизиты, название, преамбула, нумерованные пункты. " +
       "Неизвестные данные оставляй в квадратных скобках [ ... ]. Не придумывай номера и даты актов. " +
-      "Пиши обычным текстом без markdown: никаких звёздочек, решёток и таблиц. Выведи только текст проекта, без пояснений." +
-      (opts.lex === false ? " Инструменты lex.uz не используй: где нужна ссылка на акт, оставь пометку [проверить на lex.uz]." : LEX_RULES),
+      "Пиши обычным текстом без markdown: никаких звёздочек, решёток и таблиц. Выведи только текст проекта, без пояснений, примечаний и сносок от себя." +
+      (opts.lex === false ? " Инструменты lex.uz не используй: где нужна ссылка на акт, оставь пометку [lex.uz да текширинг]." : LEX_RULES),
     {
       cached: `=== РЕГУЛЯТОРИКА ===\n${renderClauses(clauses, dp.clauseChars)}`,
       tail: `Вид документа: ${docTypeLabel(type)}\nЧто нужно оформить: ${brief}`,
@@ -417,7 +429,14 @@ export async function generateSkeleton(type: string, brief: string, ctx: Ctx = n
 
 /** Поле редактирования простое, поэтому разметка модели («**жирный**», «# заголовок») только мешает. */
 export function stripMarkdown(t: string) {
-  return t.replace(/\*\*([\s\S]+?)\*\*/g, "$1").replace(/^#{1,6}\s+/gm, "").replace(/^\s*[-*]\s+(?=\S)/gm, "— ").trim();
+  return t
+    .replace(/\*\*([\s\S]+?)\*\*/g, "$1")
+    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,;:!?]|$)/gm, "$1$2")
+    .replace(/^\s*[-–—_*=]{3,}\s*$/gm, "")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^\s*[-*]\s+(?=\S)/gm, "— ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 const REFS_TOOL = {
@@ -453,10 +472,10 @@ export async function extractReferences(draft: string, ctx: Ctx = noCtx) {
   const model = settings.lightModel;
   const paras = draft.split(/\n+/).map((p) => p.trim()).filter((p) => p && REF_HINT.test(p));
   if (paras.length === 0) {
-    ctx.emit({ step: "Ссылок на другие акты в тексте не видно" });
+    ctx.emit({ step: "Матнда бошқа ҳужжатларга ҳаволалар кўринмади" });
     return [];
   }
-  ctx.emit({ step: "Ищу в проекте ссылки на другие акты", detail: `${paras.length} абзацев с реквизитами (${model})` });
+  ctx.emit({ step: "Бошқа ҳужжатларга ҳаволаларни излаяпман", detail: `реквизитли ${paras.length} абзац (${model})` });
   const input = await callTool(
     ai,
     {

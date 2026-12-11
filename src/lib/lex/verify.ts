@@ -46,9 +46,9 @@ export function score(card: Card, ref: RefInput): number {
 }
 
 const STATUS_TEXT: Record<string, string> = {
-  in_force: "действует",
-  lost_force: "утратил силу",
-  inactive: "не действует",
+  in_force: "амалда",
+  lost_force: "ўз кучини йўқотган",
+  inactive: "амал қилмайди",
 };
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -82,8 +82,8 @@ async function editionNote(id: string): Promise<string | null> {
     const cur = info.editions.find((e) => e.selected);
     const future = info.editions.filter((e) => toDate(e.date) > now).map((e) => e.date);
     const parts = [];
-    if (cur) parts.push(`действующая редакция от ${cur.date}`);
-    if (future.length) parts.push(`ожидаются изменения с ${future.join(", ")}`);
+    if (cur) parts.push(`амалдаги таҳрир: ${cur.date}`);
+    if (future.length) parts.push(`ўзгартиришлар кутилмоқда: ${future.join(", ")}`);
     return parts.join("; ") || null;
   } catch {
     return null; // примечание о редакциях — дополнение, а не условие проверки
@@ -103,7 +103,7 @@ export async function verifyReference(ref: RefInput): Promise<RefResult> {
       if (!ref.date || rows.size === 0) add((await searchActs({ actnum: ref.number })).rows);
     }
     if (rows.size === 0 && ref.title_hint) add((await searchActs({ searchtitle: ref.title_hint })).rows);
-    if (rows.size === 0) return { ...base, verdict: "not_found", detail: "Поиск lex.uz ничего не нашёл. Проверьте номер, дату и вид акта." };
+    if (rows.size === 0) return { ...base, verdict: "not_found", detail: "lex.uz қидируви ҳеч нарса топмади. Рақам, сана ва ҳужжат турини текширинг." };
 
     const needScore = ref.number || ref.mj_number ? 3 : 1;
     const ranked = rankRows([...rows.values()], ref);
@@ -119,7 +119,7 @@ export async function verifyReference(ref: RefInput): Promise<RefResult> {
           lex_id: ranked[0].id,
           title: ranked[0].title,
           url: docUrl(ranked[0].id),
-          detail: `Номеру соответствует несколько актов (даты: ${dates.slice(0, 8).join(", ")}${dates.length > 8 ? "…" : ""}). Укажите в проекте дату акта.`,
+          detail: `Рақамга бир нечта ҳужжат мос келади (саналар: ${dates.slice(0, 8).join(", ")}${dates.length > 8 ? "…" : ""}). Лойиҳада ҳужжат санасини кўрсатинг.`,
         };
       }
     }
@@ -143,10 +143,10 @@ export async function verifyReference(ref: RefInput): Promise<RefResult> {
           lex_id: same[0].id,
           title: same[0].card.title,
           url: docUrl(same[0].id),
-          detail: `Акт с таким номером есть, но дата в проекте (${ref.date}) не совпала. На lex.uz: ${dates.join(", ") || "даты нет"}. Проверьте реквизиты.`,
+          detail: `Бундай рақамли ҳужжат бор, лекин лойиҳадаги сана (${ref.date}) мос келмади. lex.uz да: ${dates.join(", ") || "сана йўқ"}. Реквизитларни текширинг.`,
         };
       }
-      return { ...base, verdict: "not_found", detail: `Найдено кандидатов: ${rows.size}, но номер и дата ни у одного не совпали.` };
+      return { ...base, verdict: "not_found", detail: `Номзодлар: ${rows.size} та, лекин рақам ва сана ҳеч бирида мос келмади.` };
     }
     // язык версии не важен, но для ссылки удобнее русская/узбекская страница, а не английская
     const best = top.find((t) => !/англ/i.test(t.card.languages ?? "")) ?? top[0];
@@ -154,17 +154,17 @@ export async function verifyReference(ref: RefInput): Promise<RefResult> {
     const title = best.card.title ?? null;
     const common = { raw: ref.raw, lex_id: best.id, title, url: docUrl(best.id) };
     if (statuses.size > 1 || best.card.status === "unknown") {
-      return { ...common, verdict: "ambiguous", detail: "Статус не удалось определить однозначно. Откройте карточку на lex.uz." };
+      return { ...common, verdict: "ambiguous", detail: "Ҳолатни аниқ белгилаб бўлмади. lex.uz да карточкани очинг." };
     }
-    const parts = [`Статус на lex.uz: ${best.card.statusText ?? STATUS_TEXT[best.card.status]}`];
-    if (best.card.terminationDate) parts.push(`дата прекращения действия: ${best.card.terminationDate}`);
-    if (best.card.mjNumber) parts.push(`рег. № МЮ ${best.card.mjNumber}${best.card.mjDate ? " от " + best.card.mjDate : ""}`);
+    const parts = [`lex.uz даги ҳолат: ${STATUS_TEXT[best.card.status]}`];
+    if (best.card.terminationDate) parts.push(`амал қилиш тугаган сана: ${best.card.terminationDate}`);
+    if (best.card.mjNumber) parts.push(`Адлия рўйхати № ${best.card.mjNumber}${best.card.mjDate ? ", " + best.card.mjDate : ""}`);
     if (best.card.status === "in_force") {
       const ed = await editionNote(best.id);
       if (ed) parts.push(ed);
     }
     return { ...common, verdict: best.card.status, detail: parts.join("; ") };
   } catch (e) {
-    return { ...base, verdict: "error", detail: e instanceof Error ? e.message : "Ошибка запроса к lex.uz" };
+    return { ...base, verdict: "error", detail: e instanceof Error ? e.message : "lex.uz га мурожаатда хато" };
   }
 }

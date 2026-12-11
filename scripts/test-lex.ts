@@ -110,11 +110,11 @@ async function main() {
   // проверка ссылок
   const v1 = await verifyReference({ raw: "ВМ 18.09.2023 № 477", number: "477", date: "18.09.2023" });
   assert.equal(v1.verdict, "in_force"); assert.equal(v1.lex_id, "6612635");
-  assert.match(v1.detail, /действующая редакция от 16\.09\.2026/); assert.match(v1.detail, /22\.01\.2027/);
+  assert.match(v1.detail, /амалдаги таҳрир: 16\.09\.2026/); assert.match(v1.detail, /22\.01\.2027/);
   assert.ok(hits.some((h) => h.includes("from=18.09.2023")), "поиск должен идти с фильтром по дате");
   // без даты: нужный акт стоит за 15 чужими, но ранжирование по «extra» и номеру его находит
   const v1b = await verifyReference({ raw: "№ 477 от 18.09.2023", number: "477" , date: undefined });
-  assert.equal(v1b.verdict, "ambiguous"); assert.match(v1b.detail, /Укажите в проекте дату/);
+  assert.equal(v1b.verdict, "ambiguous"); assert.match(v1b.detail, /Лойиҳада ҳужжат санасини кўрсатинг/);
   const v2 = await verifyReference({ raw: "приказ № 31 от 03.01.2025", number: "31", date: "03.01.2025" });
   assert.equal(v2.verdict, "lost_force"); assert.match(v2.detail, /26\.02\.2026/);
   // номер из заголовка (рег. № МЮ) тоже находит акт
@@ -165,7 +165,7 @@ async function main() {
   const rf = refFindings([
     { raw: "a", verdict: "lost_force", lex_id: "1", title: "T", url: "u", detail: "d" },
     { raw: "b", verdict: "in_force", lex_id: "2", title: "T", url: "u", detail: "Статус: действует" },
-    { raw: "c", verdict: "in_force", lex_id: "3", title: "T", url: "u", detail: "ожидаются изменения с 22.01.2027" },
+    { raw: "c", verdict: "in_force", lex_id: "3", title: "T", url: "u", detail: "ўзгартиришлар кутилмоқда: 22.01.2027" },
     { raw: "d", verdict: "not_found", lex_id: null, title: null, url: null, detail: "x" },
   ]);
   assert.deepEqual(rf.map((x) => x.severity), ["critical", "advice", "major"]);

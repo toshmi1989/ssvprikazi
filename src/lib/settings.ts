@@ -14,19 +14,19 @@ export type PlatformSettings = {
 export const DEFAULT_LIGHT_MODEL = "claude-haiku-5-5";
 
 export const DEPTH_OPTIONS: { id: Depth; label: string; hint: string; cap: number; perText: number; clauseChars: number }[] = [
-  { id: "economy", label: "Экономный", hint: "около 15 пунктов регуляторики, самый дешёвый", cap: 15, perText: 1, clauseChars: 700 },
-  { id: "standard", label: "Обычный", hint: "около 35 пунктов, разумный баланс", cap: 35, perText: 2, clauseChars: 900 },
-  { id: "deep", label: "Вдумчивый", hint: "около 70 пунктов, дороже в 3–4 раза", cap: 70, perText: 3, clauseChars: 1200 },
+  { id: "economy", label: "Тежамкор", hint: "тахминан 15 банд, энг арзон", cap: 15, perText: 1, clauseChars: 700 },
+  { id: "standard", label: "Оддий", hint: "тахминан 35 банд, мувозанатли", cap: 35, perText: 2, clauseChars: 900 },
+  { id: "deep", label: "Чуқур", hint: "тахминан 70 банд, 3–4 баравар қиммат", cap: 70, perText: 3, clauseChars: 1200 },
 ];
 
 export const DEFAULT_MODEL = "claude-sonnet-5-5";
 
 // Модели, из которых можно выбрать в настройках
 export const MODEL_OPTIONS = [
-  { id: "claude-fable-5-2", label: "Claude Fable 5.2 — самый сильный" },
-  { id: "claude-opus-5-5", label: "Claude Opus 5.5 — глубокий анализ" },
-  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5 — баланс скорости и качества" },
-  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 — быстро и дёшево" },
+  { id: "claude-fable-5-2", label: "Claude Fable 5.2 — энг кучли" },
+  { id: "claude-opus-5-5", label: "Claude Opus 5.5 — чуқур таҳлил" },
+  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5 — тезлик ва сифат мувозанати" },
+  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 — тез ва арзон" },
 ];
 
 export async function getSettings(): Promise<PlatformSettings> {

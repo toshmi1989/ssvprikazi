@@ -8,7 +8,7 @@ export function proxy(req: NextRequest) {
   if (authDisabled()) return NextResponse.next();
 
   if (!authConfigured()) {
-    return new NextResponse("Не настроено: задайте APP_PASSWORD и SESSION_SECRET в .env", { status: 503 });
+    return new NextResponse("Созланмаган: .env да APP_PASSWORD ва SESSION_SECRET ни киритинг", { status: 503 });
   }
   if (verifyToken(req.cookies.get(SESSION_COOKIE)?.value)) return NextResponse.next();
 

@@ -1,10 +1,10 @@
 export const DOC_TYPES = [
-  { id: "minister_order", label: "Приказ министра (ведомственный НПА)", uz: "Вазир буйруғи", normative: true },
-  { id: "vm_resolution", label: "Постановление Кабинета министров", uz: "Вазирлар Маҳкамасининг қарори", normative: true },
-  { id: "president_resolution", label: "Постановление Президента", uz: "Президентнинг қарори", normative: true },
-  { id: "president_decree", label: "Указ Президента", uz: "Президентнинг фармони", normative: true },
-  { id: "hr_order", label: "Кадровый приказ", uz: "Кадрлар бўйича буйруқ", normative: false },
-  { id: "other", label: "Распорядительный приказ / другое", uz: "Буйруқ", normative: false },
+  { id: "minister_order", label: "Вазир буйруғи (идоравий МҲХ)", uz: "Вазир буйруғи", normative: true },
+  { id: "vm_resolution", label: "Вазирлар Маҳкамаси қарори", uz: "Вазирлар Маҳкамасининг қарори", normative: true },
+  { id: "president_resolution", label: "Президент қарори", uz: "Президентнинг қарори", normative: true },
+  { id: "president_decree", label: "Президент фармони", uz: "Президентнинг фармони", normative: true },
+  { id: "hr_order", label: "Кадрлар бўйича буйруқ", uz: "Кадрлар бўйича буйруқ", normative: false },
+  { id: "other", label: "Фармойиш буйруғи / бошқа", uz: "Буйруқ", normative: false },
 ] as const;
 
 export type DocTypeId = (typeof DOC_TYPES)[number]["id"];
@@ -85,8 +85,8 @@ ${type === "president_decree" ? "ФАРМОНИ" : "ҚАРОРИ"}
 }
 
 export const SEVERITY = {
-  critical: { label: "Критично", cls: "bg-red-100 text-red-800" },
-  major: { label: "Существенно", cls: "bg-amber-100 text-amber-800" },
-  minor: { label: "Мелочь", cls: "bg-sky-100 text-sky-800" },
-  advice: { label: "Совет", cls: "bg-stone-200 text-stone-700" },
+  critical: { label: "Жиддий хато", cls: "bg-red-100 text-red-800" },
+  major: { label: "Муҳим", cls: "bg-amber-100 text-amber-800" },
+  minor: { label: "Майда", cls: "bg-sky-100 text-sky-800" },
+  advice: { label: "Маслаҳат", cls: "bg-stone-200 text-stone-700" },
 } as const;

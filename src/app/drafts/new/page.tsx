@@ -7,10 +7,10 @@ export default async function NewDraft() {
   const { apiKey } = await getSettings();
   return (
     <div className="max-w-xl">
-      <h1 className="text-2xl font-semibold tracking-tight">Новый проект</h1>
+      <h1 className="text-3xl font-semibold tracking-tight">Янги лойиҳа</h1>
       <p className="mt-2 text-sm text-stone-600">
-        Расскажите, что нужно оформить, и наставник подготовит каркас по вашей регуляторике.
-        {!apiKey && " ИИ пока не подключён, поэтому будет базовая заготовка."}
+        Нимани расмийлаштириш кераклигини ёзинг: устоз меъёрий базангиз асосида ҳужжат шаклини тайёрлайди.
+        {!apiKey && " Сунъий ақл уланмаган, шунинг учун оддий шакл берилади."}
       </p>
       <NewDraftForm aiReady={!!apiKey} />
     </div>

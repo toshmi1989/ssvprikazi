@@ -19,21 +19,21 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
 
   return (
     <div>
-      <h1 className="text-2xl font-semibold tracking-tight">Регуляторика</h1>
-      <p className="mt-2 text-sm text-stone-600">Документы, по которым наставник проверяет проекты и на которые будет ссылаться.</p>
+      <h1 className="text-3xl font-semibold tracking-tight">Меъёрий база</h1>
+      <p className="mt-2 text-sm text-stone-600">Устоз лойиҳаларни шу ҳужжатлар бўйича текширади ва уларга таяниб изоҳ беради.</p>
 
       <form className="mt-6">
         <input
           name="q"
           defaultValue={q}
-          placeholder="Поиск по тексту норм…"
+          placeholder="Меъёрлар матни бўйича қидириш…"
           className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm"
         />
       </form>
 
       {q && (
         <section className="mt-6 space-y-3">
-          <div className="text-sm text-stone-500">Найдено: {hits.length}</div>
+          <div className="text-sm text-stone-500">Топилди: {hits.length}</div>
           {hits.map((h) => (
             <article key={h.id} className="rounded-xl border border-stone-200 bg-white p-4">
               <div className="text-xs text-stone-500">
@@ -43,7 +43,7 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
               <p className="mt-1 text-sm whitespace-pre-line">{h.text}</p>
               {h.lex_doc_id && h.anchor_id && (
                 <a className="mt-2 inline-block text-xs text-sky-700 underline" target="_blank" rel="noreferrer" href={`https://lex.uz/docs/${h.lex_doc_id}#${h.anchor_id}`}>
-                  на lex.uz
+                  lex.uz да
                 </a>
               )}
             </article>
@@ -56,13 +56,13 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
           <li key={d.id} className={`rounded-xl border border-stone-200 bg-white p-4 ${d.is_active ? "" : "opacity-50"}`}>
             <div className="flex items-baseline justify-between gap-4">
               <div className="font-medium">{d.short_name}</div>
-              <div className="text-xs text-stone-500 shrink-0">{d.n} абзацев{d.kind === "template" ? " · пособие" : ""}</div>
+              <div className="text-xs text-stone-500 shrink-0">{d.n} банд{d.kind === "template" ? " · қўлланма" : ""}</div>
             </div>
             <div className="text-sm text-stone-600 mt-1">{d.title}</div>
             {d.edition_note && <div className="text-xs text-stone-500 mt-2">{d.edition_note}</div>}
             <form action={toggleDocument.bind(null, d.id, !d.is_active)} className="mt-2">
               <button className="text-xs underline text-stone-500">
-                {d.is_active ? "Исключить из проверок (утратил силу)" : "Вернуть в проверки"}
+                {d.is_active ? "Текширишлардан чиқариш (ўз кучини йўқотган)" : "Текширишларга қайтариш"}
               </button>
             </form>
           </li>
@@ -70,16 +70,16 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
       </ul>
     
       <section className="mt-10 rounded-xl border border-dashed border-stone-300 p-5">
-        <h2 className="font-medium">Добавить документ</h2>
+        <h2 className="font-medium">Ҳужжат қўшиш</h2>
         <p className="text-sm text-stone-500 mt-1">
-          Файл .doc/.html, сохранённый со страницы lex.uz, или .docx-пособие. Документ с тем же названием будет обновлён.
+          lex.uz саҳифасидан сақланган .doc/.html файл ёки .docx қўлланма. Шу номдаги ҳужжат янгиланади.
         </p>
         <form action={uploadRegulation} className="mt-4 space-y-3">
           <input type="file" name="file" accept=".doc,.html,.htm,.docx" required className="text-sm" />
-          <input name="short_name" placeholder="Короткое название, например: ВМ қарори № 469" className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm" />
-          <input name="title" placeholder="Полное название" className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm" />
-          <input name="edition_note" placeholder="Редакция / дата" className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm" />
-          <button className="rounded-lg bg-stone-900 px-4 py-2 text-sm text-white hover:bg-stone-700">Загрузить</button>
+          <input name="short_name" placeholder="Қисқа номи, масалан: ВМ қарори № 469" className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm" />
+          <input name="title" placeholder="Тўлиқ номи" className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm" />
+          <input name="edition_note" placeholder="Таҳрир / сана" className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm" />
+          <button className="btn-primary rounded-xl px-4 py-2 text-sm font-medium text-white">Юклаш</button>
         </form>
       </section>
     </div>
