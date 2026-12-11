@@ -3,7 +3,8 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { query } from "@/lib/db";
-import { askMentor, generateSkeleton, reviewDraft, lexUrl, type ClauseRef } from "@/lib/ai";
+import { askMentor, extractReferences, generateSkeleton, reviewDraft, lexUrl, type ClauseRef } from "@/lib/ai";
+import { verifyReference } from "@/lib/lex/verify";
 import { DOC_TYPES, staticSkeleton } from "@/lib/drafts";
 import { getSettings } from "@/lib/settings";
 
@@ -148,6 +149,26 @@ export async function askMentorAction(draftId: number, content: string, question
         url: lexUrl(c),
       })),
     };
+  } catch (e) {
+    return { error: msg(e) };
+  }
+}
+
+/** Проверка ссылок проекта на другие акты по lex.uz: наличие, статус, реквизиты. */
+export async function runRefChecks(draftId: number, title: string, content: string) {
+  try {
+    await saveDraft(draftId, title, content);
+    const refs = await extractReferences(content);
+    await query("delete from ref_checks where draft_id = $1", [draftId]);
+    for (const ref of refs) {
+      const r = await verifyReference(ref);
+      await query(
+        "insert into ref_checks(draft_id, raw, verdict, lex_id, title, url, detail) values ($1,$2,$3,$4,$5,$6,$7)",
+        [draftId, r.raw, r.verdict, r.lex_id, r.title, r.url, r.detail],
+      );
+    }
+    revalidatePath(`/drafts/${draftId}`);
+    return { ok: true as const, count: refs.length };
   } catch (e) {
     return { error: msg(e) };
   }

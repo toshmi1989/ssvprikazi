@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { applyFinding, askMentorAction, deleteDraft, rejectFinding, restoreVersion, runReview, saveDraft } from "../actions";
+import { applyFinding, askMentorAction, deleteDraft, rejectFinding, restoreVersion, runRefChecks, runReview, saveDraft } from "../actions";
 import { SEVERITY, docTypeLabel } from "@/lib/drafts";
 
 export type FindingView = {
@@ -19,8 +19,18 @@ export type FindingView = {
   norm: { label: string; url: string | null } | null;
 };
 export type VersionView = { id: number; label: string; at: string };
+export type RefView = { id: number; raw: string; verdict: string; title: string | null; url: string | null; detail: string | null };
 
-type Tab = "findings" | "mentor" | "versions";
+const VERDICT: Record<string, { label: string; cls: string }> = {
+  in_force: { label: "Действует", cls: "bg-emerald-100 text-emerald-800" },
+  lost_force: { label: "Утратил силу", cls: "bg-red-100 text-red-800" },
+  inactive: { label: "Не действует", cls: "bg-amber-100 text-amber-800" },
+  not_found: { label: "Не найден", cls: "bg-amber-100 text-amber-800" },
+  ambiguous: { label: "Неоднозначно", cls: "bg-amber-100 text-amber-800" },
+  error: { label: "Ошибка проверки", cls: "bg-stone-200 text-stone-700" },
+};
+
+type Tab = "findings" | "refs" | "mentor" | "versions";
 type Source = { id: number; label: string; text: string; url: string | null };
 
 export function Workspace(props: {
@@ -29,6 +39,7 @@ export function Workspace(props: {
   reviewSummary: string | null;
   reviewMeta: string | null;
   versions: VersionView[];
+  refs: RefView[];
   aiReady: boolean;
 }) {
   const { draft } = props;
@@ -125,6 +136,7 @@ export function Workspace(props: {
         <div className="flex gap-1 mb-4 border-b border-stone-200">
           {([
             ["findings", `Замечания${pending.length ? ` (${pending.length})` : ""}`],
+            ["refs", `Ссылки${props.refs.some((r) => r.verdict !== "in_force") ? " ⚠" : ""}`],
             ["mentor", "Наставник"],
             ["versions", "Версии"],
           ] as [Tab, string][]).map(([k, l]) => (
@@ -177,6 +189,40 @@ export function Workspace(props: {
                 </ul>
               </details>
             )}
+          </div>
+        )}
+
+        {tab === "refs" && (
+          <div className="space-y-3">
+            <p className="text-sm text-stone-600">
+              Наставник найдёт в проекте ссылки на другие акты, а проверит их программа по lex.uz: существует ли акт и действует ли он.
+            </p>
+            <button
+              disabled={busy || !props.aiReady}
+              onClick={() =>
+                startBusy(async () => {
+                  setError(null);
+                  const r = await runRefChecks(draft.id, title, content);
+                  if ("error" in r && r.error) setError(r.error);
+                  else router.refresh();
+                })
+              }
+              className="rounded-lg bg-stone-900 px-3 py-2 text-sm text-white disabled:opacity-50"
+            >
+              {busy ? "Проверяю на lex.uz…" : "Проверить ссылки на lex.uz"}
+            </button>
+            {props.refs.map((r) => {
+              const v = VERDICT[r.verdict] ?? VERDICT.error;
+              return (
+                <article key={r.id} className="rounded-xl border border-stone-200 bg-white p-4 text-sm">
+                  <span className={`rounded-full px-2 py-0.5 text-xs ${v.cls}`}>{v.label}</span>
+                  <div className="mt-2 text-xs rounded-md bg-stone-50 border border-stone-200 px-2 py-1">«{r.raw}»</div>
+                  {r.title && <div className="mt-2 font-medium">{r.title}</div>}
+                  {r.detail && <div className="mt-1 text-stone-600">{r.detail}</div>}
+                  {r.url && <a href={r.url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs text-sky-700 underline">открыть на lex.uz</a>}
+                </article>
+              );
+            })}
           </div>
         )}
 

@@ -76,3 +76,25 @@ create table if not exists findings (
   final_text text,
   decided_at timestamptz
 );
+
+-- Кеш ответов lex.uz (чтобы не ходить на сайт повторно)
+create table if not exists lex_cache (
+  path text primary key,
+  status int not null,
+  body text not null,
+  fetched_at timestamptz not null default now()
+);
+
+-- Результаты проверки ссылок проекта на другие акты
+create table if not exists ref_checks (
+  id serial primary key,
+  draft_id int not null references drafts(id) on delete cascade,
+  raw text not null,              -- как ссылка записана в проекте
+  verdict text not null,          -- in_force | lost_force | inactive | not_found | ambiguous | error
+  lex_id text,
+  title text,
+  url text,
+  detail text,
+  checked_at timestamptz not null default now()
+);
+create index if not exists ref_checks_draft on ref_checks(draft_id);

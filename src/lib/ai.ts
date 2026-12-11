@@ -237,3 +237,60 @@ export async function generateSkeleton(type: string, brief: string) {
   });
   return res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
 }
+
+const REFS_TOOL = {
+  name: "report_references",
+  description: "Перечень ссылок проекта на другие нормативные акты",
+  input_schema: {
+    type: "object" as const,
+    properties: {
+      references: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            raw: { type: "string", description: "Ссылка дословно, как она записана в проекте (подстрока проекта)" },
+            number: { type: "string", description: "Номер акта, как в проекте (например 477, ПҚ-3666). Пусто, если не указан" },
+            date: { type: "string", description: "Дата принятия строго в формате ДД.ММ.ГГГГ; пусто, если в проекте её нет. Не угадывай" },
+            mj_number: { type: "string", description: "Регистрационный номер Минюста, если указан («рўйхат рақами 3686»)" },
+            title_hint: { type: "string", description: "Название акта из проекта, если указано" },
+          },
+          required: ["raw"],
+        },
+      },
+    },
+    required: ["references"],
+  },
+};
+
+/** Модель только выделяет ссылки на акты; проверку по lex.uz делает код. */
+export async function extractReferences(draft: string) {
+  const { ai, model } = await client();
+  const res = await ai.messages.create({
+    model,
+    max_tokens: 4000,
+    system:
+      "Ты извлекаешь из проекта нормативного акта Республики Узбекистан ссылки на ДРУГИЕ акты (законы, указы, постановления, приказы и т. д.). " +
+      "Ничего не добавляй от себя: номера и даты только те, что есть в тексте. Если даты или номера нет, оставь поле пустым. " +
+      "Дату переведи в формат ДД.ММ.ГГГГ только когда она записана в проекте полностью. Одна и та же ссылка не должна повторяться.",
+    tools: [REFS_TOOL],
+    tool_choice: { type: "tool", name: REFS_TOOL.name },
+    messages: [{ role: "user", content: draft.slice(0, 40000) }],
+  });
+  const block = res.content.find((b) => b.type === "tool_use");
+  if (!block || block.type !== "tool_use") return [];
+  const refs = ((block.input as { references?: Record<string, string>[] }).references ?? []) as {
+    raw: string; number?: string; date?: string; mj_number?: string; title_hint?: string;
+  }[];
+  const seen = new Set<string>();
+  return refs
+    .filter((r) => r.raw && draft.includes(r.raw)) // выдуманные «ссылки» отбрасываем
+    .filter((r) => (seen.has(r.raw) ? false : (seen.add(r.raw), true)))
+    .map((r) => ({
+      raw: r.raw,
+      number: r.number || undefined,
+      date: r.date && /^\d{2}\.\d{2}\.\d{4}$/.test(r.date) ? r.date : undefined,
+      mj_number: r.mj_number || undefined,
+      title_hint: r.title_hint || undefined,
+    }));
+}

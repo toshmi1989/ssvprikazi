@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "eslint",
     "ingest": "tsx scripts/ingest.ts",
-    "db:init": "psql \"${DATABASE_URL:-postgres://ssv:ssv@localhost:5432/ssvprikazi}\" -f db/schema.sql"
+    "db:init": "psql \"${DATABASE_URL:-postgres://ssv:ssv@localhost:5432/ssvprikazi}\" -f db/schema.sql",
+    "test:lex": "tsx scripts/test-lex.ts",
+    "lex:probe": "tsx scripts/lex-probe.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

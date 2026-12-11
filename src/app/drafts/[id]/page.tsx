@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { query } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { lexUrl } from "@/lib/ai";
-import { Workspace, type FindingView, type VersionView } from "./Workspace";
+import { Workspace, type FindingView, type VersionView, type RefView } from "./Workspace";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +54,11 @@ export default async function DraftPage({ params }: PageProps<"/drafts/[id]">) {
     )
   ).map<VersionView>((v) => ({ id: v.id, label: v.label ?? "Версия", at: new Date(v.created_at).toLocaleString("ru-RU") }));
 
+  const refs = await query<RefView & { checked_at: Date }>(
+    "select id, raw, verdict, title, url, detail, checked_at from ref_checks where draft_id=$1 order by id",
+    [id],
+  );
+
   const { apiKey } = await getSettings();
 
   return (
@@ -63,6 +68,7 @@ export default async function DraftPage({ params }: PageProps<"/drafts/[id]">) {
       reviewSummary={review?.summary ?? null}
       reviewMeta={review ? `${review.model ?? ""} · ${new Date(review.created_at).toLocaleString("ru-RU")}` : null}
       versions={versions}
+      refs={refs}
       aiReady={!!apiKey}
     />
   );
