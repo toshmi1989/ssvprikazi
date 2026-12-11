@@ -168,7 +168,7 @@ async function main() {
     { raw: "c", verdict: "in_force", lex_id: "3", title: "T", url: "u", detail: "ўзгартиришлар кутилмоқда: 22.01.2027" },
     { raw: "d", verdict: "not_found", lex_id: null, title: null, url: null, detail: "x" },
   ]);
-  assert.deepEqual(rf.map((x) => x.severity), ["critical", "advice", "major"]);
+  assert.deepEqual(rf.map((x) => x.severity), ["critical", "advice", "minor"]);
 
   console.log("lex: все проверки на поддельном сервере пройдены");
   await closeDb(); server.close();

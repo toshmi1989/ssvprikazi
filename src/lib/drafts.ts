@@ -90,3 +90,14 @@ export const SEVERITY = {
   minor: { label: "Майда", cls: "bg-sky-100 text-sky-800" },
   advice: { label: "Маслаҳат", cls: "bg-stone-200 text-stone-700" },
 } as const;
+
+/** Модель иногда называет внутренние метки базы («C958, C960»): пользователю они ничего не говорят. */
+export function stripClauseIds(t: string | null): string | null {
+  if (t == null) return t;
+  return t
+    .replace(/\s*\((?:\s*C\d{1,6}\s*[,;]?)+\)/g, "")
+    .replace(/\s*\[(?:\s*C\d{1,6}\s*[,;]?)+\]/g, "")
+    .replace(/\s+C\d{1,6}(?:\s*,\s*C\d{1,6})*(?=[\s.,;)])/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}

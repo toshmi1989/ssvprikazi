@@ -2,7 +2,7 @@ import { Packer } from "docx";
 import { query } from "@/lib/db";
 import { requireAuth } from "@/lib/auth";
 import { buildDocx, type ExportComment } from "@/lib/docxExport";
-import { SEVERITY } from "@/lib/drafts";
+import { SEVERITY, stripClauseIds } from "@/lib/drafts";
 
 type Row = {
   severity: string; quote: string | null; problem: string; suggestion: string | null; explanation: string | null; basis: string; norm_quote: string | null;
@@ -38,7 +38,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     for (const r of rows) {
       const sev = SEVERITY[r.severity as keyof typeof SEVERITY]?.label ?? r.severity;
       const lines = [`[${sev}]${r.section_label ? " " + r.section_label : ""}`, r.problem];
-      if (r.explanation) lines.push(r.explanation);
+      if (r.explanation) lines.push(stripClauseIds(r.explanation) ?? "");
       if (r.suggestion) lines.push(`Таклиф: ${r.suggestion}`);
       const src = r.short_name ? `${r.short_name}${r.heading_path ? " › " + r.heading_path : ""}` : r.source_label;
       if (src) lines.push(`Асос: ${src}${r.norm_quote ? ` — «${r.norm_quote}»` : ""}`);

@@ -61,4 +61,19 @@ const n = numberOutline([
   { kind: "clause", title: "c2", brief: "" }, { kind: "annex", title: "n", brief: "" }, { kind: "clause", title: "c3", brief: "" },
 ]);
 assert.deepEqual(n.map((x) => x.num), ["", "1-боб", "1", "2", "1-илова", "1"]);
+
+// Приложения: формы с повторяющейся нумерацией — не ошибка; метка не дублирует «N-илова»
+{
+  const doc = [
+    "1. Асосий банд.", "2. Иккинчи банд.",
+    "1-илова", "1. Шакл бир", "2. Шакл бир", "3. Шакл бир", "1. Шакл икки", "2. Шакл икки", "3. Шакл икки", "1. Шакл уч", "2. Шакл уч",
+    "2-илова", "1-боб. Умумий", "1. А", "2. Б", "4. В",
+  ].join("\n");
+  const f = structureChecks(doc);
+  assert.equal(f.filter((x) => /такрорланган/.test(x.problem)).length, 0, "формы в приложении не дают «такрорланган»: " + JSON.stringify(f.map((x) => x.problem)));
+  const gap = f.find((x) => /узилган/.test(x.problem));
+  assert.ok(gap, "реальный пропуск 2→4 найден");
+  assert.equal(gap!.severity, "minor", "в приложении это не «Муҳим»");
+  assert.equal(gap!.section_label, "2-илова, 1-боб, 4-банд", "метка без повтора «2-илова»: " + gap!.section_label);
+}
 console.log("структура: все проверки пройдены");

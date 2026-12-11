@@ -131,7 +131,8 @@ export function labelAt(st: Structure, pos: number): string | null {
   if (!s) return null;
   if (s.kind === "clause" && s.chapter) {
     const ch = st.sections.find((x) => x.id === s.chapter);
-    if (ch) return `${ch.label}, ${s.label}`;
+    // в приложении метка главы уже содержит «N-илова», второй раз её не повторяем
+    if (ch) return `${ch.label}, ${s.scope !== "main" ? `${s.number}-банд` : s.label}`;
   }
   return s.label;
 }
@@ -173,9 +174,17 @@ export function structureChecks(text: string, st: Structure = parseStructure(tex
     const noun = key.startsWith("c|") ? "банд" : "боб";
     let expected = 1;
     const seen = new Set<number>();
+    const inAnnex = key.endsWith("|main") === false;
     for (const s of list) {
       const n = Number(s.number);
       if (!Number.isFinite(n)) continue;
+      // В приложениях (формы, таблицы, анкеты) нумерация законно начинается заново: «1» после «5» — новый список, а не ошибка
+      if (inAnnex && n === 1 && expected > 2) {
+        seen.clear();
+        seen.add(1);
+        expected = 2;
+        continue;
+      }
       if (seen.has(n)) {
         out.push({ severity: "major", quote: quoteOf(s), problem: `${n}-${noun} икки марта такрорланган`, explanation: "Рақамлар такрорланмаслиги керак: ҳаволалар чалкашиб кетади.", section_label: labelAt(st, s.start) });
       } else if (n > expected) {
@@ -191,6 +200,9 @@ export function structureChecks(text: string, st: Structure = parseStructure(tex
       seen.add(n);
     }
   }
+
+  // нумерация внутри приложений часто сложная (формы, таблицы): это только повод посмотреть, а не «Муҳим»
+  for (const f of out) if (/илова,/u.test(f.section_label ?? "") && f.severity === "major") f.severity = "minor";
 
   // 2. Ссылки на пункты, которых нет (учитываем подпункты и нумерацию приложений)
   const all = new Set<string>();

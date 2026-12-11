@@ -73,6 +73,9 @@ async function main() {
   process.env.ANTHROPIC_API_KEY = "sk-test";
   process.env.LEX_BASE = "http://127.0.0.1:1"; // lex.uz недоступен: инструмент вернёт ошибку, цикл должен продолжиться
   process.env.LEX_MIN_INTERVAL_MS = "0";
+  const { stripClauseIds } = await import("../src/lib/drafts");
+  assert.equal(stripClauseIds("Келишилади (C958, C960). Намунада (C1208, C1235) бор [C12]."), "Келишилади. Намунада бор.");
+  assert.equal(stripClauseIds("Матн C958, C960. Бошқа."), "Матн. Бошқа.");
   const { reviewDraft, generateSkeleton, extractReferences, stripMarkdown, splitNotes } = await import("../src/lib/ai");
   const { query, closeDb } = await import("../src/lib/db");
 

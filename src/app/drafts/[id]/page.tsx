@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { query } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { lexUrl } from "@/lib/ai";
+import { stripClauseIds } from "@/lib/drafts";
 import { Workspace, type FindingView, type VersionView, type RefView } from "./Workspace";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +43,7 @@ export default async function DraftPage({ params, searchParams }: PageProps<"/dr
 
   const findings: FindingView[] = rows.map((r) => ({
     id: r.id, severity: r.severity, quote: r.quote, problem: r.problem, suggestion: r.suggestion,
-    explanation: r.explanation, basis: r.basis, norm_quote: r.norm_quote, status: r.status, final_text: r.final_text, section_label: r.section_label,
+    explanation: stripClauseIds(r.explanation), basis: r.basis, norm_quote: r.norm_quote, status: r.status, final_text: r.final_text, section_label: r.section_label,
     norm: r.short_name
       ? { label: `${r.short_name}${r.heading_path ? " › " + r.heading_path : ""}`, url: lexUrl({ lex_doc_id: r.lex_doc_id, anchor_id: r.anchor_id }) }
       : r.source_label
