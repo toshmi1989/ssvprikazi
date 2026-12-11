@@ -26,41 +26,53 @@ curl -sI "https://lex.uz/ru/search/nat?actnum=477" | head -1   # проверк�
 Создайте A-запись `prikaz.testuchun.uz → 91.98.226.108` (если у `*.testuchun.uz` нет wildcard-записи).
 
 ## 2. Доступ сервера к репозиторию
-Если репозиторий приватный (в `projects-entry.json` стоит SSH-адрес с алиасом `github-prikaz`), по вашей схеме:
-1. Создайте deploy-ключ: `ssh-keygen -t ed25519 -f ~/.ssh/prikaz_deploy -N ""`
-2. Добавьте публичный ключ (`cat ~/.ssh/prikaz_deploy.pub`) в GitHub: репозиторий `toshmi1989/ssvprikazi` → Settings → Deploy keys (только чтение).
-3. Добавьте в `~/.ssh/config`:
-   ```
-   Host github-prikaz
-     HostName github.com
-     User git
-     IdentityFile ~/.ssh/prikaz_deploy
-     IdentitiesOnly yes
-   ```
-4. Проверка: `ssh -T git@github-prikaz` (должно ответить приветствием GitHub).
+Репозиторий публичный, deploy-ключ не нужен: в записи используется HTTPS-адрес
+`https://github.com/toshmi1989/ssvprikazi.git`. Если когда-нибудь сделаете его приватным, замените `repo` на SSH-адрес
+с алиасом вашей схемы (`git@github-prikaz:toshmi1989/ssvprikazi.git`) и добавьте deploy-ключ в Settings → Deploy keys.
 
-Если репозиторий публичный, в записи используйте `https://github.com/toshmi1989/ssvprikazi.git`.
-
-## 3. Запись в projects.json
-1. Сделайте копию: `cp /opt/platform/projects.json /opt/platform/projects.json.bak`
-2. Добавьте объект из `deploy/platform/projects-entry.json` в массив проектов **вручную**, не перезаписывая файл целиком, и проверьте синтаксис:
-   `python3 -c "import json;json.load(open('/opt/platform/projects.json'));print('ok')"`
-
-## 4. Клонирование и .env
+## 3. Клонирование
 ```bash
-git clone -b main git@github-prikaz:toshmi1989/ssvprikazi.git /opt/platform/projects/prikaz
+git clone -b main https://github.com/toshmi1989/ssvprikazi.git /opt/platform/projects/prikaz
+```
+
+## 4. Запись в projects.json и .env
+`projects.json` — объект, проекты лежат в массиве `projects`. Запись добавляется скриптом с резервной копией и проверкой, что slug свободен:
+```bash
+cd /opt/platform
+cp projects.json projects.json.bak
+python3 - <<'PY'
+import json
+p = '/opt/platform/projects.json'
+d = json.load(open(p, encoding='utf-8'))
+e = json.load(open('/opt/platform/projects/prikaz/deploy/platform/projects-entry.json', encoding='utf-8'))
+assert all(x.get('slug') != e['slug'] for x in d['projects']), 'slug уже занят'
+d['projects'].append(e)
+with open(p, 'w', encoding='utf-8') as f:
+    json.dump(d, f, ensure_ascii=False, indent=1)
+    f.write('\n')
+PY
+diff projects.json.bak projects.json | head -40
+```
+В выводе `diff` должна быть только добавленная запись `prikaz`. Если файл переформатировался целиком, отметьте это: сравните
+`diff projects.json.bak projects.json | wc -l`; при большом числе строк восстановите `cp projects.json.bak projects.json`
+и добавьте запись вручную.
+
+Файл `.env` (обязательные: `APP_PASSWORD`, `SESSION_SECRET`). Пароль вводится скрыто и в историю команд не попадает.
+Не используйте в пароле пробелы, кавычки, `#` и `$`: docker compose читает их особым образом.
+```bash
 cd /opt/platform/projects/prikaz
-cp .env.example .env
-chmod 600 .env
+cp .env.example .env && chmod 600 .env
+python3 - <<'PY'
+import getpass, re, secrets
+s = open('.env').read()
+pw = getpass.getpass('Пароль входа в приложение: ')
+s = re.sub(r'(?m)^APP_PASSWORD=.*$', lambda m: 'APP_PASSWORD=' + pw, s)
+s = re.sub(r'(?m)^SESSION_SECRET=.*$', lambda m: 'SESSION_SECRET=' + secrets.token_hex(32), s)
+open('.env', 'w').write(s)
+PY
+grep -E '^(APP_PASSWORD|SESSION_SECRET)=' .env | sed 's/=.*/=<заполнено>/'
 ```
-Заполните `.env` (обязательные: `APP_PASSWORD`, `SESSION_SECRET`):
-```bash
-# сгенерировать секрет для сессий
-openssl rand -hex 32
-# затем
-nano .env
-```
-Секреты и пароль мне присылать не нужно, при выводе маскируйте.
+Последняя команда покажет только имена, значения не печатает.
 
 ## 5. Деплой
 ```bash
