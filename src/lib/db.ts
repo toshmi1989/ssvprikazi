@@ -37,6 +37,7 @@ async function open(): Promise<PGlite> {
 export function getDb(): Promise<PGlite> {
   if (!g.__db) {
     g.__db = open().catch((e) => {
+      console.error("не удалось открыть базу:", e);
       g.__db = undefined; // следующая попытка откроет заново
       throw e;
     });

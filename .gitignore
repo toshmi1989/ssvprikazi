@@ -48,3 +48,7 @@ lex-probe/
 
 # данные приложения (PGlite, загрузки) — только в ./data
 /data/
+
+# только для пробной сборки в песочнице
+.sandbox-ca.crt
+Dockerfile.sandbox
