@@ -2,6 +2,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { nearest, type IndexedClause } from "./clauseIndex";
 import { getSettings, DEPTH_OPTIONS, type Depth } from "./settings";
 import { query } from "./db";
+import { parseStructure, labelAt, mapForAi, type Structure } from "./structure";
+import { similarity, trigrams, loadClauses } from "./clauseIndex";
 import { docTypeLabel, docTypeUz, isNormative } from "./drafts";
 import { LEX_TOOLS, executeLexTool } from "./lex/tools";
 
@@ -28,7 +30,7 @@ export type UsageEntry = { model: string; input: number; output: number; cacheRe
 export type Ctx = { emit: Emit; signal?: AbortSignal; onUsage?: (u: UsageEntry) => void };
 export const noCtx: Ctx = { emit: () => {} };
 
-async function client() {
+export async function client() {
   const s = await getSettings();
   if (!s.apiKey) throw new AiNotConfigured();
   return { ai: new Anthropic({ apiKey: s.apiKey, maxRetries: 1, timeout: 180_000 }), settings: s, model: s.model };
@@ -49,7 +51,7 @@ async function logUsage(kind: string, model: string, u: Usage | undefined, ctx?:
 }
 
 /** Системный промпт и справочный блок помечаются для кеша: повторные обращения по тому же проекту стоят в разы дешевле. */
-const cached = (text: string): Anthropic.TextBlockParam => ({ type: "text", text, cache_control: { type: "ephemeral" } });
+export const cached = (text: string): Anthropic.TextBlockParam => ({ type: "text", text, cache_control: { type: "ephemeral" } });
 
 /** Модели, которые отвергли принудительный tool_choice: дальше обращаемся к ним в режиме auto. */
 const noForce = new Set<string>();
@@ -61,7 +63,7 @@ const isToolChoiceError = (e: unknown) => e instanceof Error && /tool_choice/i.t
  * tool_choice "tool"/"any" (400): тогда просим тем же инструментом в режиме auto, а если модель
  * ответила текстом, один раз напоминаем вызвать инструмент.
  */
-async function callTool(
+export async function callTool(
   ai: Anthropic,
   p: { model: string; max_tokens: number; system: Anthropic.TextBlockParam[]; tool: Anthropic.Tool; user: Anthropic.ContentBlockParam[]; kind: string },
   ctx: Ctx,
@@ -116,7 +118,7 @@ export function lexUrl(c: Pick<ClauseRef, "lex_doc_id" | "anchor_id">) {
   return c.lex_doc_id && c.anchor_id ? `https://lex.uz/docs/${c.lex_doc_id}#${c.anchor_id}` : null;
 }
 
-const toRef = ({ lower: _l, grams: _g, ...c }: IndexedClause): ClauseRef => c;
+export const toRef = ({ lower: _l, grams: _g, ...c }: IndexedClause): ClauseRef => c;
 
 /** Подбор самых близких абзацев регуляторики по тексту (триграммное сходство, считается в приложении). */
 export async function retrieve(texts: string[], perText = 3, cap = 70): Promise<ClauseRef[]> {
@@ -131,29 +133,29 @@ export async function retrieve(texts: string[], perText = 3, cap = 70): Promise<
   return [...seen.values()].slice(0, cap);
 }
 
-async function typeGuidance(type: string): Promise<ClauseRef[]> {
+export async function typeGuidance(type: string): Promise<ClauseRef[]> {
   const kw = docTypeUz(type);
   if (!kw) return [];
   return (await nearest(kw, 8)).map(toRef);
 }
 
-function renderClauses(cl: ClauseRef[], chars = 1200) {
+export function renderClauses(cl: ClauseRef[], chars = 1200) {
   return cl
     .map((c) => `[C${c.id}] ${c.short_name}${c.heading_path ? " › " + c.heading_path : ""}\n${c.text.slice(0, chars)}`)
     .join("\n\n");
 }
 
-const depthOf = (d: Depth) => DEPTH_OPTIONS.find((x) => x.id === d) ?? DEPTH_OPTIONS[1];
+export const depthOf = (d: Depth) => DEPTH_OPTIONS.find((x) => x.id === d) ?? DEPTH_OPTIONS[1];
 
 /** Короткая сводка по найденным нормам: «ЎРҚ-682 — 4, №3686 — 3». */
-function sourcesLine(cl: ClauseRef[]) {
+export function sourcesLine(cl: ClauseRef[]) {
   const by = new Map<string, number>();
   for (const c of cl) by.set(c.short_name, (by.get(c.short_name) ?? 0) + 1);
   return [...by].map(([n, k]) => `${n} — ${k}`).join(", ");
 }
 
 
-const LEX_RULES =
+export const LEX_RULES =
   " Если нужно сослаться на другой акт или проверить, действует ли он, используй инструменты find_acts и get_act (живой поиск на lex.uz). " +
   "Ссылайся на акт только после get_act и бери номер, дату и статус оттуда, а не из памяти. Утративший силу акт в проект не предлагай. " +
   "Если инструменты вернули ошибку или ничего не нашли, так и скажи, а в тексте оставь пометку [lex.uz да текширинг]. " +
@@ -170,7 +172,7 @@ const TOOL_LABEL = (name: string, input: unknown) => {
  * Цикл «модель просит инструмент — код выполняет — модель продолжает». Число запросов к lex.uz ограничено.
  * Справочный блок (user) кешируется: каждый следующий ход цикла перечитывает его по цене кеша, а не полной.
  */
-async function withLexTools(
+export async function withLexTools(
   ai: Anthropic,
   model: string,
   system: string,
@@ -223,7 +225,7 @@ async function withLexTools(
   return textOf((await turn({ tool_choice: { type: "none" } })).content);
 }
 
-const MENTOR =
+export const MENTOR =
   "Ты — наставник и рецензент проектов приказов и нормативно-правовых актов Республики Узбекистан. " +
   "Пользователь — один человек, он сам принимает все решения. Объясняй просто и по делу, как опытный коллега: что не так, почему, как исправить. " +
   "ЯЗЫК: все твои пояснения, итоги, замечания и ответы пиши на узбекском языке кириллицей (ўзбек тили, кирилл ёзуви), простым понятным языком. " +
@@ -276,69 +278,125 @@ export function validateFindings(raw: RawFinding[], draft: string, clauses: Pick
   });
 }
 
-const FINDINGS_TOOL = {
-  name: "report_review",
-  description: "Сообщить результат рецензии проекта",
-  input_schema: {
-    type: "object" as const,
-    properties: {
-      summary: { type: "string", description: "Муаллиф учун хулоса: 2-4 жумла, ўзбек тилида (кирилл), умумий баҳо ва асосий устувор вазифа" },
-      findings: {
-        type: "array",
-        maxItems: 8,
-        items: {
-          type: "object",
-          properties: {
-            severity: { type: "string", enum: ["critical", "major", "minor", "advice"] },
-            quote: { type: "string", description: "Дословный фрагмент проекта (до 300 знаков). Пусто, если речь об отсутствующем элементе" },
-            problem: { type: "string", description: "Нима нотўғри: 1-2 жумла, ўзбекча (кирилл)" },
-            explanation: { type: "string", description: "Нега бу муҳим: маслаҳатчи айтгандек, ўзбекча (кирилл)" },
-            suggestion: { type: "string", description: "Готовая формулировка вместо фрагмента (или текст для добавления, если quote пуст)" },
-            clause_id: { type: "integer", description: "Число из метки [C<id>] нормы-основания; не указывай, если опоры нет" },
-            norm_quote: { type: "string", description: "Дословная цитата из этого абзаца нормы" },
+function findingsTool(max: number) {
+  return {
+    name: "report_review",
+    description: "Сообщить результат рецензии проекта",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        summary: { type: "string", description: "Муаллиф учун хулоса: 2-3 жумла, ўзбек тилида (кирилл), умумий баҳо ва асосий устувор вазифа" },
+        findings: {
+          type: "array",
+          maxItems: max,
+          items: {
+            type: "object",
+            properties: {
+              severity: { type: "string", enum: ["critical", "major", "minor", "advice"] },
+              section: { type: "string", description: "Замечание қайси бўлимга тааллуқли: ҳужжат харитасидаги [id] (масалан c5). Бўлим номаълум бўлса, бўш қолдиринг" },
+              quote: { type: "string", description: "Дословный фрагмент проекта (до 300 знаков). Пусто, если речь об отсутствующем элементе" },
+              problem: { type: "string", description: "Нима нотўғри: 1-2 жумла, ўзбекча (кирилл)" },
+              explanation: { type: "string", description: "Нега бу муҳим: устоз айтгандек, ўзбекча (кирилл)" },
+              suggestion: { type: "string", description: "Готовая формулировка вместо фрагмента (или текст для добавления, если quote пуст)" },
+              clause_id: { type: "integer", description: "Число из метки [C<id>] нормы-основания; не указывай, если опоры нет" },
+              norm_quote: { type: "string", description: "Дословная цитата из этого абзаца нормы" },
+            },
+            required: ["severity", "problem"],
           },
-          required: ["severity", "problem"],
         },
       },
+      required: ["summary", "findings"],
     },
-    required: ["summary", "findings"],
-  },
-};
+  };
+}
+
+export type CoverageEntry = { id: string; label: string; norms: number; best: number; sources: string[] };
+
+/**
+ * Подбор норм по ВСЕМУ проекту: у каждого раздела свои ближайшие нормы (по кругу, чтобы хвост длинного документа
+ * не остался без опоры). Возвращает также отчёт покрытия: для какого раздела что нашлось.
+ */
+export async function retrieveForSections(st: Structure, content: string, cap: number): Promise<{ clauses: ClauseRef[]; coverage: CoverageEntry[] }> {
+  const index = await loadClauses();
+  const units = st.sections
+    .filter((sec) => sec.kind !== "chapter" || content.slice(sec.start, sec.end).trim().length > 60)
+    .map((sec) => ({ sec, probe: content.slice(sec.start, sec.end).slice(0, 500).trim() }))
+    .filter((u) => u.probe.length >= 15);
+  if (units.length === 0) {
+    const fallback = await retrieve(content.split(/\n+/).filter((x) => x.trim().length > 20).slice(0, 40), 2, cap);
+    return { clauses: fallback, coverage: [] };
+  }
+  const ranked = units.map((u) => {
+    const g = trigrams(u.probe);
+    const top = index.map((c) => ({ c, sc: similarity(g, c.grams) })).sort((a, b) => b.sc - a.sc).slice(0, 4);
+    return { u, top };
+  });
+  const chosen = new Map<number, ClauseRef>();
+  const per = new Map<string, { ids: Set<number>; best: number; sources: Set<string> }>();
+  for (const { u, top } of ranked) per.set(u.sec.id, { ids: new Set(), best: top[0]?.sc ?? 0, sources: new Set() });
+  for (let round = 0; round < 4 && chosen.size < cap; round++) {
+    for (const { u, top } of ranked) {
+      const t = top[round];
+      if (!t || chosen.size >= cap) continue;
+      if (!chosen.has(t.c.id)) chosen.set(t.c.id, toRef(t.c));
+      const e = per.get(u.sec.id)!;
+      e.ids.add(t.c.id);
+      e.sources.add(t.c.short_name);
+    }
+  }
+  const coverage = ranked.map(({ u }) => {
+    const e = per.get(u.sec.id)!;
+    return { id: u.sec.id, label: u.sec.label, norms: e.ids.size, best: Math.round(e.best * 100) / 100, sources: [...e.sources] };
+  });
+  return { clauses: [...chosen.values()], coverage };
+}
 
 export async function reviewDraft(draft: { title: string; doc_type: string; content: string }, ctx: Ctx = noCtx) {
   const { ai, model, settings } = await client();
   const dp = depthOf(settings.depth);
   ctx.emit({ step: "Лойиҳани ўқияпман", detail: `${draft.content.length.toLocaleString("ru")} белги` });
-  const paragraphs = draft.content.split(/\n+/).map((p) => p.trim()).filter((p) => p.length > 20).slice(0, 40);
-  ctx.emit({ step: "Меъёрларни эслаяпман: базадан энг яқин бандларни излаяпман" });
-  const [near, guide] = await Promise.all([retrieve(paragraphs, dp.perText, dp.cap), typeGuidance(draft.doc_type)]);
+  const st = parseStructure(draft.content);
+  const nSec = st.sections.filter((x) => x.kind !== "chapter").length;
+  ctx.emit({ step: "Ҳужжат харитасини тузяпман", detail: nSec ? `${nSec} та бўлим топилди (бандлар, иловалар)` : "аниқ тузилма топилмади, матн яхлит ўқилади" });
+
+  ctx.emit({ step: "Меъёрларни эслаяпман: ҳар бир бўлим учун базадан энг яқин бандларни излаяпман" });
+  // длинному документу нужно больше опор: бюджет растёт с числом разделов
+  const budget = Math.min(90, Math.max(dp.cap, Math.round(dp.cap + nSec * 1.5)));
+  const [{ clauses: near, coverage }, guide] = await Promise.all([retrieveForSections(st, draft.content, budget), typeGuidance(draft.doc_type)]);
   const map = new Map<number, ClauseRef>();
   for (const c of [...guide, ...near]) map.set(c.id, c);
-  const clauses = [...map.values()].slice(0, dp.cap + 8);
+  const clauses = [...map.values()].slice(0, budget + 8);
   ctx.emit({ step: "Меъёрлар танланди", detail: `${clauses.length} банд (${sourcesLine(clauses)})` });
 
   const note = isNormative(draft.doc_type)
     ? ""
     : "\nВАЖНО: загруженная регуляторика описывает нормативно-правовые акты, а не этот вид документа. Для кадровых и иных приказов опоры в ней почти нет: бери basis только если норма применима по смыслу, иначе давай замечание как мнение и скажи об этом в итоге.";
 
+  // потолок замечаний растёт с размером документа: длинный проект не должен проверяться «в пол-силы»
+  const maxFindings = Math.min(20, Math.max(8, 6 + Math.ceil(nSec / 2)));
   ctx.emit({ step: `Лойиҳани меъёрлар билан солиштиряпман (${model})`, detail: "одатда 20–60 сония" });
   const out = (await callTool(
     ai,
     {
       model,
       kind: "review",
-      max_tokens: 5000,
+      max_tokens: Math.min(9000, 3500 + maxFindings * 350),
       system: [cached(MENTOR + note)],
-      tool: FINDINGS_TOOL,
+      tool: findingsTool(maxFindings),
       // порядок важен для кеша: сначала справочник (стабилен между проверками), затем проект
       user: [
         cached(`=== РЕГУЛЯТОРИКА (единственная допустимая опора) ===\n${renderClauses(clauses, dp.clauseChars)}`),
         {
           type: "text",
           text:
-            `Вид документа: ${docTypeLabel(draft.doc_type)}\nНазвание: ${draft.title}\n\n=== ПРОЕКТ ===\n${draft.content}\n\n` +
-            "Проверь проект: структура и реквизиты, юридико-техническое оформление, формулировки, соответствие приведённым нормам. " +
-            "Давай только замечания, которые действительно нужны, не более 8, самые важные первыми; не повторяйся и не дели одну проблему на несколько замечаний. " +
+            `Вид документа: ${docTypeLabel(draft.doc_type)}\nНазвание: ${draft.title}\n\n` +
+            (nSec ? `=== КАРТА ДОКУМЕНТА (id разделов) ===\n${mapForAi(st)}\n\n` : "") +
+            `=== ПРОЕКТ ===\n${draft.content}\n\n` +
+            "Проверь проект как единое целое: структура и реквизиты, юридико-техническое оформление, формулировки, соответствие приведённым нормам. " +
+            "ОБЯЗАТЕЛЬНО сверь разделы между собой: противоречия (сроки, суммы, ответственные органы, определения), пункты, которые ссылаются на несуществующее или не согласуются с другими, термины, которые используются по-разному. " +
+            "Номера пунктов и приложений программа уже проверила сама: это повторять не нужно. " +
+            `Давай только замечания, которые действительно нужны, не более ${maxFindings}, самые важные первыми; не повторяйся и не дели одну проблему на несколько замечаний. ` +
+            "Для каждого замечания указывай section (id раздела из карты), если оно относится к конкретному разделу. " +
             "Пояснение (explanation) — не длиннее двух предложений. Поле suggestion заполняй только когда есть конкретная готовая формулировка; не повторяй в нём весь пункт, если меняется одна фраза. Итог (summary) — 2–3 предложения.",
         },
       ],
@@ -348,12 +406,18 @@ export async function reviewDraft(draft: { title: string; doc_type: string; cont
       const n = (snap as { findings?: unknown[] } | null)?.findings?.length ?? 0;
       ctx.emit({ step: `Лойиҳани меъёрлар билан солиштиряпман (${model})`, found: n, chars });
     },
-  )) as { summary?: string; findings?: RawFinding[] };
-  return {
-    model,
-    summary: out.summary ?? "",
-    findings: validateFindings(out.findings ?? [], draft.content, clauses),
-  };
+  )) as { summary?: string; findings?: (RawFinding & { section?: string })[] };
+
+  const raw = out.findings ?? [];
+  const checked = validateFindings(raw, draft.content, clauses);
+  const byId = new Map(st.sections.map((x) => [x.id, x]));
+  const findings = checked.map((f, i) => {
+    let label: string | null = null;
+    if (f.quote) label = labelAt(st, draft.content.indexOf(f.quote));
+    if (!label && raw[i].section && byId.has(raw[i].section as string)) label = byId.get(raw[i].section as string)!.label;
+    return { ...f, section_label: label };
+  });
+  return { model, summary: out.summary ?? "", findings, coverage, structure: st };
 }
 
 /** Вопрос наставнику по текущему проекту. */

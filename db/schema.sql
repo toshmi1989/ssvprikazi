@@ -114,3 +114,7 @@ create table if not exists usage_log (
 
 -- Если текст проекта и настройки не менялись, повторная проверка не нужна
 alter table reviews add column if not exists content_hash text;
+
+-- Раздел проекта, к которому относится замечание, и отчёт о покрытии проверки
+alter table findings add column if not exists section_label text;
+alter table reviews add column if not exists coverage text;

@@ -127,7 +127,7 @@ export default async function SettingsPage() {
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.kind + r.model} className="border-t border-stone-200">
-                    <td className="py-1">{({ review: "Текширув", skeleton: "Шакл", mentor: "Маслаҳатчи", refs: "Ҳаволалар" } as Record<string, string>)[r.kind] ?? r.kind}</td>
+                    <td className="py-1">{({ review: "Текширув", skeleton: "Шакл", outline: "Режа", write: "Бўлимлар", mentor: "Маслаҳатчи", refs: "Ҳаволалар" } as Record<string, string>)[r.kind] ?? r.kind}</td>
                     <td>{r.model}</td>
                     <td className="text-right">{r.n}</td>
                     <td className="text-right">{r.t.input.toLocaleString("ru")}</td>

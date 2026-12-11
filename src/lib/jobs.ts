@@ -5,6 +5,9 @@ import { verifyReference, type RefResult } from "./lex/verify";
 import { refFindings } from "./lex/findings";
 import { DOC_TYPES, staticSkeleton } from "./drafts";
 import { getSettings } from "./settings";
+import { structureChecks } from "./structure";
+import { makeOutline, regenSection, writeFromOutline } from "./compose";
+import type { OutlineItem } from "./outline";
 
 /** Долгие операции с ИИ. Каждая сообщает о ходе работы через ctx.emit: строка состояния в интерфейсе. */
 
@@ -53,20 +56,47 @@ export async function checkRefs(draftId: number, content: string, ctx: Ctx): Pro
   return results;
 }
 
-export async function createDraftJob(input: { doc_type: string; brief: string; title: string; lex: boolean; blank: boolean }, ctx: Ctx) {
+export async function outlineJob(input: { doc_type: string; brief: string }, ctx: Ctx) {
+  if (!DOC_TYPES.some((t) => t.id === input.doc_type)) throw new Error("Ҳужжат турини танланг");
+  if (input.brief.length < 10) throw new Error("Ҳужжат нимага доирлигини ёзинг (камида бир жумла).");
+  return makeOutline(input.doc_type, input.brief, ctx);
+}
+
+export async function createDraftJob(
+  input: { doc_type: string; brief: string; title: string; lex: boolean; blank: boolean; outline?: { title: string; items: OutlineItem[] } },
+  ctx: Ctx,
+) {
   const { doc_type: type, brief } = input;
   if (!DOC_TYPES.some((t) => t.id === type)) throw new Error("Ҳужжат турини танланг");
   let content = staticSkeleton(type);
   const { apiKey } = await getSettings();
-  if (brief && apiKey && !input.blank) {
+  if (input.outline && apiKey && !input.blank) {
+    content = await writeFromOutline(type, brief, input.outline.title, input.outline.items, ctx, { lex: input.lex });
+  } else if (brief && apiKey && !input.blank) {
     content = await generateSkeleton(type, brief, ctx, { lex: input.lex }); // ошибка ИИ показывается пользователю: он выберет заготовку сам
   } else {
     ctx.emit({ step: "Оддий шаклни оляпман" });
   }
   ctx.emit({ step: "Лойиҳани сақлаяпман" });
-  const title = input.title || (brief ? brief.slice(0, 80) : "Новый проект");
+  const title = input.title || input.outline?.title?.slice(0, 80) || (brief ? brief.slice(0, 80) : "Янги лойиҳа");
   const [row] = await query<{ id: number }>("insert into drafts(title, doc_type, content) values ($1,$2,$3) returning id", [title, type, content]);
   await snapshot(row.id, content, "Бошланғич шакл");
+  if (input.outline) {
+    // сразу показываем структурные проверки программы: нумерация, ссылки, незаполненные места
+    const found = structureChecks(content);
+    if (found.length) {
+      const [rev] = await query<{ id: number }>(
+        "insert into reviews(draft_id, version_id, model, summary) values ($1, (select max(id) from draft_versions where draft_id=$1), 'дастур', $2) returning id",
+        [row.id, "Дастур тузилмани текширди. ИИ рецензияси учун «Лойиҳани текшириш» тугмасини босинг."],
+      );
+      for (const f of found) {
+        await query(
+          "insert into findings(review_id, severity, quote, problem, explanation, basis, section_label) values ($1,$2,$3,$4,$5,'code',$6)",
+          [rev.id, f.severity, f.quote, f.problem, f.explanation, f.section_label],
+        );
+      }
+    }
+  }
   return { id: row.id };
 }
 
@@ -91,15 +121,25 @@ export async function reviewJob(input: { id: number; title: string; content: str
   aborted(ctx);
   ctx.emit({ step: "Иқтибосларни текширяпман: ҳар бири лойиҳада ва меъёрда сўзма-сўз бўлиши шарт" });
   const [rev] = await query<{ id: number }>(
-    `insert into reviews(draft_id, version_id, model, summary, content_hash)
-     values ($1, (select max(id) from draft_versions where draft_id=$1), $2, $3, $4) returning id`,
-    [id, r.model, r.summary, hash],
+    `insert into reviews(draft_id, version_id, model, summary, content_hash, coverage)
+     values ($1, (select max(id) from draft_versions where draft_id=$1), $2, $3, $4, $5) returning id`,
+    [id, r.model, r.summary, hash, JSON.stringify(r.coverage)],
   );
   for (const f of r.findings) {
     await query(
-      `insert into findings(review_id, severity, quote, problem, suggestion, explanation, basis, norm_clause_id, norm_quote)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [rev.id, f.severity, f.quote, f.problem, f.suggestion, f.explanation, f.basis, f.norm_clause_id, f.norm_quote],
+      `insert into findings(review_id, severity, quote, problem, suggestion, explanation, basis, norm_clause_id, norm_quote, section_label)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [rev.id, f.severity, f.quote, f.problem, f.suggestion, f.explanation, f.basis, f.norm_clause_id, f.norm_quote, f.section_label],
+    );
+  }
+  // Структурные проверки выполняет программа: они точные и бесплатные
+  ctx.emit({ step: "Дастур тузилмани текширяпти: рақамлаш, бандларга ва иловаларга ҳаволалар" });
+  const codeFindings = structureChecks(d.content, r.structure);
+  for (const f of codeFindings) {
+    await query(
+      `insert into findings(review_id, severity, quote, problem, explanation, basis, section_label)
+       values ($1,$2,$3,$4,$5,'code',$6)`,
+      [rev.id, f.severity, f.quote, f.problem, f.explanation, f.section_label],
     );
   }
   // Проверка ссылок на lex.uz. Её сбой не должен ломать рецензию: сообщаем о нём отдельным замечанием.
@@ -123,7 +163,7 @@ export async function reviewJob(input: { id: number; title: string; content: str
       [rev.id, "Бошқа ҳужжатларга ҳаволалар lex.uz да текширилмади", refNote],
     );
   }
-  return { reused: false as const, count: r.findings.length };
+  return { reused: false as const, count: r.findings.length + codeFindings.length };
 }
 
 export async function mentorJob(input: { id: number; content: string; question: string; lex: boolean; history: { q: string; a: string }[] }, ctx: Ctx) {
@@ -144,4 +184,14 @@ export async function refsJob(input: { id: number; title: string; content: strin
   await saveDraftRow(input.id, input.title, input.content);
   const results = await checkRefs(input.id, input.content, ctx);
   return { count: results.length };
+}
+
+export async function regenJob(input: { id: number; title: string; content: string; section_id: string; note: string }, ctx: Ctx) {
+  const d = await getDraft(input.id);
+  await saveDraftRow(input.id, input.title, input.content);
+  await snapshot(input.id, input.content, "Бўлимни қайта ёзишдан олдин");
+  const r = await regenSection(d.doc_type, input.content, input.section_id, input.note, ctx);
+  await saveDraftRow(input.id, input.title, r.content);
+  await snapshot(input.id, r.content, `Қайта ёзилди: ${r.label}`);
+  return { content: r.content, label: r.label };
 }

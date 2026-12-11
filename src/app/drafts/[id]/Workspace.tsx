@@ -6,6 +6,8 @@ import { applyFinding, deleteDraft, rejectFinding, restoreVersion, saveDraft } f
 import { JobProgress, useJob } from "@/components/useJob";
 import { Orb } from "@/components/Orb";
 import { SEVERITY, docTypeLabel } from "@/lib/drafts";
+import { labelAt, parseStructure } from "@/lib/structure";
+import type { CoverageEntry } from "@/lib/ai";
 
 export type FindingView = {
   id: number;
@@ -19,6 +21,7 @@ export type FindingView = {
   status: string;
   final_text: string | null;
   norm: { label: string; url: string | null } | null;
+  section_label: string | null;
 };
 export type VersionView = { id: number; label: string; at: string };
 export type RefView = { id: number; raw: string; verdict: string; title: string | null; url: string | null; detail: string | null };
@@ -39,7 +42,7 @@ const SEV_BORDER: Record<string, string> = {
   advice: "border-l-stone-400",
 };
 
-type Tab = "findings" | "refs" | "mentor" | "versions";
+type Tab = "findings" | "refs" | "structure" | "mentor" | "versions";
 type Source = { id: number; label: string; text: string; url: string | null };
 
 export function Workspace(props: {
@@ -51,6 +54,7 @@ export function Workspace(props: {
   refs: RefView[];
   aiReady: boolean;
   autoCheck?: boolean;
+  coverage?: CoverageEntry[];
 }) {
   const { draft } = props;
   const router = useRouter();
@@ -185,17 +189,18 @@ export function Workspace(props: {
       </section>
 
       <aside className="min-w-0">
-        <div className="flex gap-1 mb-4 border-b border-stone-200">
+        <div className="flex gap-0.5 mb-4 border-b border-stone-200 overflow-x-auto">
           {([
             ["findings", `Изоҳлар${pending.length ? ` (${pending.length})` : ""}`],
             ["refs", `Ҳаволалар${props.refs.some((r) => r.verdict !== "in_force") ? " ⚠" : ""}`],
+            ["structure", "Тузилма"],
             ["mentor", "Маслаҳатчи"],
             ["versions", "Версиялар"],
           ] as [Tab, string][]).map(([k, l]) => (
             <button
               key={k}
               onClick={() => setTab(k)}
-              className={`px-3 py-2 text-sm -mb-px border-b-2 transition-all ${tab === k ? "border-brand-600 font-medium text-brand-800" : "border-transparent text-stone-500 hover:text-stone-800"}`}
+              className={`whitespace-nowrap px-2.5 py-2 text-[13px] -mb-px border-b-2 transition-all ${tab === k ? "border-brand-600 font-medium text-brand-800" : "border-transparent text-stone-500 hover:text-stone-800"}`}
             >
               {l}
             </button>
@@ -311,6 +316,28 @@ export function Workspace(props: {
           </div>
         )}
 
+        {tab === "structure" && (
+          <StructurePanel
+            content={content}
+            pending={pending}
+            coverage={props.coverage ?? []}
+            busy={busy}
+            aiReady={props.aiReady}
+            onJump={(a, b) => {
+              const ta = taRef.current;
+              if (!ta) return;
+              ta.focus();
+              ta.setSelectionRange(a, b);
+              ta.scrollTop = Math.max(0, (content.slice(0, a).split("\n").length - 4) * 24);
+            }}
+            onRegen={async (sectionId, note) => {
+              setError(null);
+              const r = await job.run<{ content: string; label: string }>("regen", { id: draft.id, title, content, section_id: sectionId, note });
+              if (r) { setContent(r.content); setSaved("saved"); say(`${r.label} қайта ёзилди`); router.refresh(); }
+            }}
+          />
+        )}
+
         {tab === "mentor" && <Mentor draftId={draft.id} content={content} aiReady={props.aiReady} />}
 
         {tab === "versions" && (
@@ -363,13 +390,16 @@ function FindingCard(props: {
         <span className={`rounded-full px-2 py-0.5 text-xs ${sev.cls}`}>{sev.label}</span>
         {f.basis === "norm" ? (
           <span className="text-xs text-emerald-700">меъёрга таянади</span>
+        ) : f.basis === "code" ? (
+          <span className="text-xs text-emerald-700">дастур текширди</span>
         ) : f.basis === "lex" ? (
           <span className="text-xs text-emerald-700">lex.uz да текширилган</span>
         ) : (
           <span className="text-xs text-stone-500">фикр, меъёр эмас</span>
         )}
       </div>
-      <div className="mt-2 font-medium leading-6">{f.problem}</div>
+      {f.section_label && <div className="mt-2 inline-block rounded-md bg-stone-100 px-2 py-0.5 text-[11px] text-stone-600">{f.section_label}</div>}
+      <div className="mt-1.5 font-medium leading-6">{f.problem}</div>
       {f.quote && (
         <button onClick={props.onFocus} className="mt-2 block w-full text-left rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs transition-colors hover:bg-amber-100">
           «{f.quote}»
@@ -503,6 +533,76 @@ function Mentor(props: { draftId: number; content: string; aiReady: boolean }) {
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Дерево разделов проекта: где что лежит, где замечания, что и по каким нормам проверено. */
+function StructurePanel(props: {
+  content: string;
+  pending: FindingView[];
+  coverage: CoverageEntry[];
+  busy: boolean;
+  aiReady: boolean;
+  onJump: (a: number, b: number) => void;
+  onRegen: (sectionId: string, note: string) => Promise<void>;
+}) {
+  const st = useMemo(() => parseStructure(props.content), [props.content]);
+  const cov = useMemo(() => new Map(props.coverage.map((c) => [c.id, c])), [props.coverage]);
+  const [openRegen, setOpenRegen] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const bodies = st.sections.filter((x) => x.kind !== "chapter");
+  const checked = bodies.filter((x) => (cov.get(x.id)?.norms ?? 0) > 0).length;
+  const noNorm = props.coverage.filter((c) => c.norms === 0 || c.best < 0.08);
+
+  if (st.sections.length === 0) {
+    return <p className="text-sm text-stone-500">Матнда бобларни, бандларни ёки иловаларни аниқлаб бўлмади. Бандлар «1.», «2.» кўринишида, бобларни «1-боб.» деб ёзинг.</p>;
+  }
+  return (
+    <div className="space-y-3 text-sm">
+      <div className="rounded-xl border border-stone-200 bg-white/90 p-3 text-xs text-stone-600">
+        <div className="font-medium text-stone-800">{bodies.length} та бўлим · {st.placeholders.length} та тўлдирилмаган жой · {props.pending.length} та очиқ изоҳ</div>
+        {props.coverage.length > 0 ? (
+          <div className="mt-1">Охирги текширувда {checked}/{props.coverage.length} бўлим учун базадан таянч меъёр топилди.</div>
+        ) : (
+          <div className="mt-1">Ҳали ИИ текшируви бўлмаган: «Лойиҳани текшириш» босилгач ҳар бир бўлим қайси меъёр билан солиштирилгани шу ерда кўринади.</div>
+        )}
+        {noNorm.length > 0 && <div className="mt-1 text-amber-700">Яқин меъёр топилмаган бўлимлар: {noNorm.map((c) => c.label).slice(0, 8).join(", ")}{noNorm.length > 8 ? "…" : ""}. Улар фақат умумий қоидалар бўйича текширилган.</div>}
+      </div>
+      <ul className="space-y-1">
+        {st.sections.map((sec, i) => {
+          const label = labelAt(st, sec.start);
+          const open = props.pending.filter((f) => f.section_label === label).length;
+          const c = cov.get(sec.id);
+          const isChapter = sec.kind === "chapter";
+          return (
+            <li key={sec.id + i} className={`${isChapter ? "mt-2" : "ml-3"} rounded-lg border ${isChapter ? "border-brand-200 bg-brand-50/70" : "border-stone-200 bg-white/90"} transition-colors hover:border-brand-300`}>
+              <div className="flex items-center gap-2 px-2.5 py-1.5">
+                <button type="button" onClick={() => props.onJump(sec.start, Math.min(sec.end, sec.start + (sec.kind === "clause" ? 60 : 120)))} className="min-w-0 flex-1 text-left">
+                  <span className="font-medium">{isChapter || sec.kind === "annex" ? sec.label : sec.label.split(", ").pop()}</span>
+                  {sec.title && <span className="text-stone-500"> · {sec.title}</span>}
+                </button>
+                {open > 0 && <span className="shrink-0 rounded-full bg-amber-100 px-1.5 text-[11px] text-amber-800">{open}</span>}
+                {c && !isChapter && (
+                  <span title={c.sources.join(", ") || "яқин меъёр топилмади"} className={`shrink-0 rounded-full px-1.5 text-[11px] ${c.norms > 0 && c.best >= 0.08 ? "bg-emerald-50 text-emerald-700" : "bg-stone-100 text-stone-500"}`}>
+                    {c.norms > 0 && c.best >= 0.08 ? `${c.norms} меъёр` : "таянч йўқ"}
+                  </span>
+                )}
+                {!isChapter && props.aiReady && (
+                  <button type="button" disabled={props.busy} onClick={() => { setOpenRegen(openRegen === sec.id ? null : sec.id); setNote(""); }} className="shrink-0 text-[11px] text-brand-700 underline disabled:opacity-40">қайта ёзиш</button>
+                )}
+              </div>
+              {openRegen === sec.id && (
+                <div className="animate-fade-up border-t border-stone-100 px-2.5 py-2">
+                  <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Нимани ўзгартириш керак? (ихтиёрий)" className="w-full rounded-lg border border-stone-300 px-2 py-1 text-xs" />
+                  <button type="button" disabled={props.busy} onClick={() => { setOpenRegen(null); void props.onRegen(sec.id, note); }} className="btn-primary mt-1.5 rounded-lg px-3 py-1 text-xs font-medium text-white disabled:opacity-50">Қайта ёзиш</button>
+                  <span className="ml-2 text-[11px] text-stone-500">Фақат шу бўлим, қолгани ўзгармайди. Эски матн версиялар тарихида қолади.</span>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

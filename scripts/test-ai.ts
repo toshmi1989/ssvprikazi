@@ -49,6 +49,16 @@ const server = http.createServer((req, res) => {
       if (mode === "text_first" && j.messages.length === 1) return sse(res, [{ type: "text", text: "Вот мои замечания…" }]);
       return sse(res, [{ type: "tool_use", name: "report_review", input: { summary: "ок", findings: [{ severity: "major", problem: "p1", quote: "Нет такого", clause_id: 1 }] } }], "tool_use");
     }
+    if (tool === "report_outline")
+      return sse(res, [{ type: "tool_use", name: "report_outline", input: { title: "Тартибни тасдиқлаш тўғрисида", items: [
+        { kind: "preamble", title: "Муқаддима", brief: "асос" }, { kind: "chapter", title: "Умумий қоидалар", brief: "" },
+        { kind: "clause", title: "Мақсад", brief: "мақсад" }, { kind: "clause", title: "Талаблар", brief: "талаблар" },
+        { kind: "clause", title: "Назорат", brief: "назорат 2-банд бўйича" }, { kind: "annex", title: "Низом", brief: "" }, { kind: "clause", title: "Умумий", brief: "низом" } ] } }], "tool_use");
+    const bodyStr = JSON.stringify(j.messages);
+    if (bodyStr.includes("ПИШИ СЕЙЧАС") || bodyStr.includes("ПЕРЕПИШИ ЭТОТ РАЗДЕЛ")) {
+      const m = bodyStr.match(/Пункт (\d+): ([^\\]*)/);
+      return sse(res, [{ type: "text", text: bodyStr.includes("ПЕРЕПИШИ") ? "**Қайта ёзилган** банд матни" : m ? `${m[2]} бўйича матн (1-бандга қаранг).` : "Реквизитлар ва муқаддима матни" }]);
+    }
     if (tool === "report_references") return sse(res, [{ type: "tool_use", name: "report_references", input: { references: [{ raw: "приказом №31 от 03.01.2025" }] } }], "tool_use");
     // скелет: первый ход просит find_acts, второй пишет текст с markdown
     const hasResult = JSON.stringify(j.messages).includes("tool_result");
@@ -115,6 +125,30 @@ async function main() {
   await generateSkeleton("minister_order", "рентген", undefined, { lex: false });
   assert.ok(!calls[0].tools, "без lex инструменты не передаются");
   assert.equal(calls.length, 1, "без lex — один вызов");
+
+  // 5b. создание по плану: план → разделы → нумерация программой
+  mode = "reject_force";
+  const { makeOutline, writeFromOutline, regenSection } = await import("../src/lib/compose");
+  const { parseStructure } = await import("../src/lib/structure");
+  const ol = await makeOutline("minister_order", "рентген кабинетлари тартиби");
+  assert.equal(ol.items[0].kind, "preamble");
+  assert.equal(ol.items.length, 7);
+  calls.length = 0;
+  const stepsW: string[] = [];
+  const doc = await writeFromOutline("minister_order", "рентген", ol.title, ol.items, { emit: (e) => stepsW.push(e.step) });
+  assert.ok(doc.includes("1-боб. Умумий қоидалар"), doc);
+  assert.ok(doc.includes("1. Мақсад бўйича матн"), "номер проставляет программа: " + doc);
+  assert.ok(doc.includes("3. Назорат бўйича матн"));
+  assert.ok(doc.includes("1-илова\nНизом") && doc.includes("1. Умумий бўйича матн"), "в приложении нумерация заново");
+  assert.equal(parseStructure(doc).sections.filter((x) => x.kind === "clause").length, 4);
+  assert.equal(calls.length, 5, "один вызов на preamble и каждый пункт; главы и приложения без модели");
+  assert.ok(JSON.stringify(calls[0].messages).includes("ПЛАН ДОКУМЕНТА"));
+  assert.ok(JSON.stringify(calls[3].messages).includes("УЖЕ НАПИСАНО") && JSON.stringify(calls[3].messages).includes("Мақсад бўйича матн"), "следующий раздел видит предыдущие");
+  assert.ok(calls.every((c) => c.system.some((b: any) => b.cache_control)), "кеш у всех вызовов");
+  assert.ok(stepsW.some((x) => x.startsWith("Бўлим 2/5")), stepsW.join(" | "));
+  const rg = await regenSection("minister_order", doc, "main-c2", "қисқароқ", { emit: () => {} });
+  assert.ok(rg.content.includes("2. Қайта ёзилган банд матни"), rg.content);
+  assert.ok(rg.content.includes("1. Мақсад бўйича матн") && rg.content.includes("3. Назорат бўйича матн"), "соседние разделы не тронуты");
 
   // 6. учёт токенов
   const [u] = await query<{ n: string; cr: string }>("select count(*) n, sum(cache_read) cr from usage_log");

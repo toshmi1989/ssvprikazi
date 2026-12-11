@@ -11,6 +11,7 @@
     "db:init": "psql \"${DATABASE_URL:-postgres://ssv:ssv@localhost:5432/ssvprikazi}\" -f db/schema.sql",
     "test:lex": "tsx scripts/test-lex.ts",
     "test:ai": "tsx scripts/test-ai.ts",
+    "test:structure": "tsx scripts/test-structure.ts",
     "lex:probe": "tsx scripts/lex-probe.ts"
   },
   "dependencies": {

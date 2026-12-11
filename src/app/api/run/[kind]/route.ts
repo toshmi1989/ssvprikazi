@@ -1,5 +1,5 @@
 import { requireAuth } from "@/lib/auth";
-import { createDraftJob, errMsg, mentorJob, refsJob, reviewJob } from "@/lib/jobs";
+import { createDraftJob, errMsg, mentorJob, outlineJob, refsJob, regenJob, reviewJob } from "@/lib/jobs";
 import type { Ctx, UsageEntry } from "@/lib/ai";
 import { getSettings } from "@/lib/settings";
 import { costUsd } from "@/lib/cost";
@@ -43,9 +43,20 @@ export async function POST(req: Request, ctx: { params: Promise<{ kind: string }
         let result: unknown;
         if (kind === "create") {
           result = await createDraftJob(
-            { doc_type: str("doc_type"), brief: str("brief").trim(), title: str("title").trim(), lex: b.lex !== false, blank: b.blank === true },
+            {
+              doc_type: str("doc_type"),
+              brief: str("brief").trim(),
+              title: str("title").trim(),
+              lex: b.lex !== false,
+              blank: b.blank === true,
+              outline: b.outline && typeof b.outline === "object" ? (b.outline as { title: string; items: { kind: "preamble" | "chapter" | "clause" | "annex"; title: string; brief: string }[] }) : undefined,
+            },
             jobCtx,
           );
+        } else if (kind === "outline") {
+          result = await outlineJob({ doc_type: str("doc_type"), brief: str("brief").trim() }, jobCtx);
+        } else if (kind === "regen") {
+          result = await regenJob({ id: num("id"), title: str("title"), content: str("content"), section_id: str("section_id"), note: str("note").slice(0, 600) }, jobCtx);
         } else if (kind === "review") {
           result = await reviewJob({ id: num("id"), title: str("title"), content: str("content"), force: b.force === true }, jobCtx);
         } else if (kind === "mentor") {
