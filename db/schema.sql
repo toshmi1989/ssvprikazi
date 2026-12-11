@@ -98,3 +98,7 @@ create table if not exists ref_checks (
   checked_at timestamptz not null default now()
 );
 create index if not exists ref_checks_draft on ref_checks(draft_id);
+
+-- замечания, основанные на проверке по lex.uz (а не на загруженной регуляторике)
+alter table findings add column if not exists source_label text;
+alter table findings add column if not exists source_url text;

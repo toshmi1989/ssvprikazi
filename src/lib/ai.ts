@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { query } from "./db";
 import { getSettings } from "./settings";
 import { docTypeLabel, docTypeUz, isNormative } from "./drafts";
+import { LEX_TOOLS, executeLexTool } from "./lex/tools";
 
 export type ClauseRef = {
   id: number;
@@ -67,6 +68,44 @@ function renderClauses(cl: ClauseRef[]) {
   return cl
     .map((c) => `[C${c.id}] ${c.short_name}${c.heading_path ? " › " + c.heading_path : ""}\n${c.text.slice(0, 1200)}`)
     .join("\n\n");
+}
+
+
+const LEX_RULES =
+  " Если нужно сослаться на другой акт или проверить, действует ли он, используй инструменты find_acts и get_act (живой поиск на lex.uz). " +
+  "Ссылайся на акт только после get_act и бери номер, дату и статус оттуда, а не из памяти. Утративший силу акт в проект не предлагай. " +
+  "Если инструменты вернули ошибку или ничего не нашли, так и скажи, а в тексте оставь пометку [проверить на lex.uz].";
+
+/** Цикл «модель просит инструмент — код выполняет — модель продолжает». Число запросов к lex.uz ограничено. */
+async function withLexTools(
+  ai: Anthropic,
+  model: string,
+  system: string,
+  user: string,
+  maxTokens: number,
+  maxTurns = 6,
+): Promise<string> {
+  const messages: Anthropic.MessageParam[] = [{ role: "user", content: user }];
+  const textOf = (c: Anthropic.ContentBlock[]) => c.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
+  let calls = 0;
+  for (let turn = 0; turn < maxTurns; turn++) {
+    const res = await ai.messages.create({ model, max_tokens: maxTokens, system, tools: LEX_TOOLS, messages });
+    if (res.stop_reason !== "tool_use") return textOf(res.content);
+    messages.push({ role: "assistant", content: res.content });
+    const results: Anthropic.ToolResultBlockParam[] = [];
+    for (const b of res.content) {
+      if (b.type !== "tool_use") continue;
+      calls++;
+      const out = calls > 12 ? "Лимит запросов к lex.uz исчерпан. Заверши ответ с пометками [проверить на lex.uz]." : await executeLexTool(b.name, b.input);
+      results.push({ type: "tool_result", tool_use_id: b.id, content: out });
+    }
+    messages.push({ role: "user", content: results });
+  }
+  // лимит ходов: просим закончить без новых запросов
+  const last = messages[messages.length - 1];
+  last.content = [...(last.content as Anthropic.ToolResultBlockParam[]), { type: "text", text: "Заверши ответ сейчас, без новых запросов." }];
+  const res = await ai.messages.create({ model, max_tokens: maxTokens, system, tools: LEX_TOOLS, tool_choice: { type: "none" }, messages });
+  return textOf(res.content);
 }
 
 const MENTOR =
@@ -196,20 +235,15 @@ export async function askMentor(draft: { title: string; doc_type: string; conten
   for (const c of [...guide, ...near]) map.set(c.id, c);
   const clauses = [...map.values()];
 
-  const res = await ai.messages.create({
+  const answer = await withLexTools(
+    ai,
     model,
-    max_tokens: 2500,
-    system:
-      MENTOR +
-      " Отвечай коротко. Когда опираешься на норму, ставь метку [C<id>] сразу после утверждения. Если нужной нормы среди абзацев нет, так и скажи.",
-    messages: [
-      {
-        role: "user",
-        content: `Вид документа: ${docTypeLabel(draft.doc_type)}\n\n=== ПРОЕКТ (текущий) ===\n${draft.content.slice(0, 12000)}\n\n=== РЕГУЛЯТОРИКА ===\n${renderClauses(clauses)}\n\n=== ВОПРОС ===\n${question}`,
-      },
-    ],
-  });
-  const answer = res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
+    MENTOR +
+      " Отвечай коротко. Когда опираешься на норму из приведённых абзацев, ставь метку [C<id>] сразу после утверждения. Если нужной нормы среди абзацев нет, так и скажи." +
+      LEX_RULES,
+    `Вид документа: ${docTypeLabel(draft.doc_type)}\n\n=== ПРОЕКТ (текущий) ===\n${draft.content.slice(0, 12000)}\n\n=== РЕГУЛЯТОРИКА ===\n${renderClauses(clauses)}\n\n=== ВОПРОС ===\n${question}`,
+    2500,
+  );
   const cited = new Set([...answer.matchAll(/\[C(\d+)\]/g)].map((m) => Number(m[1])));
   const sources = clauses.filter((c) => cited.has(c.id));
   return { answer, sources };
@@ -221,21 +255,17 @@ export async function generateSkeleton(type: string, brief: string) {
   const [near, guide] = await Promise.all([retrieve([brief], 6, 30), typeGuidance(type)]);
   const map = new Map<number, ClauseRef>();
   for (const c of [...guide, ...near]) map.set(c.id, c);
-  const res = await ai.messages.create({
+  return withLexTools(
+    ai,
     model,
-    max_tokens: 4000,
-    system:
-      MENTOR +
+    MENTOR +
       " Составь каркас проекта документа на узбекском (кириллица): реквизиты, название, преамбула, нумерованные пункты. " +
-      "Неизвестные данные оставляй в квадратных скобках [ ... ]. Не придумывай номера и даты актов. Выведи только текст проекта, без пояснений.",
-    messages: [
-      {
-        role: "user",
-        content: `Вид документа: ${docTypeLabel(type)}\nЧто нужно оформить: ${brief}\n\n=== РЕГУЛЯТОРИКА ===\n${renderClauses([...map.values()])}`,
-      },
-    ],
-  });
-  return res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
+      "Неизвестные данные оставляй в квадратных скобках [ ... ]. Не придумывай номера и даты актов: на другие акты ссылайся только по данным lex.uz. " +
+      "Выведи только текст проекта, без пояснений." +
+      LEX_RULES,
+    `Вид документа: ${docTypeLabel(type)}\nЧто нужно оформить: ${brief}\n\n=== РЕГУЛЯТОРИКА ===\n${renderClauses([...map.values()])}`,
+    4000,
+  );
 }
 
 const REFS_TOOL = {

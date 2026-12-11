@@ -25,11 +25,11 @@ export default async function DraftPage({ params }: PageProps<"/drafts/[id]">) {
   const rows = review
     ? await query<
         Omit<FindingView, "norm"> & {
-          short_name: string | null; heading_path: string | null; anchor_id: string | null; lex_doc_id: string | null;
+          short_name: string | null; heading_path: string | null; anchor_id: string | null; lex_doc_id: string | null; source_label: string | null; source_url: string | null;
         }
       >(
         `select f.id, f.severity, f.quote, f.problem, f.suggestion, f.explanation, f.basis, f.norm_quote, f.status, f.final_text,
-                d.short_name, c.heading_path, c.anchor_id, d.lex_doc_id
+                d.short_name, c.heading_path, c.anchor_id, d.lex_doc_id, f.source_label, f.source_url
          from findings f
          left join clauses c on c.id = f.norm_clause_id
          left join documents d on d.id = c.document_id
@@ -44,7 +44,9 @@ export default async function DraftPage({ params }: PageProps<"/drafts/[id]">) {
     explanation: r.explanation, basis: r.basis, norm_quote: r.norm_quote, status: r.status, final_text: r.final_text,
     norm: r.short_name
       ? { label: `${r.short_name}${r.heading_path ? " › " + r.heading_path : ""}`, url: lexUrl({ lex_doc_id: r.lex_doc_id, anchor_id: r.anchor_id }) }
-      : null,
+      : r.source_label
+        ? { label: r.source_label, url: r.source_url }
+        : null,
   }));
 
   const versions = (

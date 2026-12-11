@@ -133,6 +133,41 @@ async function main() {
   const f = await searchActs({ actnum: "flaky" });
   assert.equal(f.rows.length, 1);
 
+  // инструменты модели и замечания рецензии
+  const { executeLexTool, dedupeLanguages } = await import("../src/lib/lex/tools");
+  const { refFindings } = await import("../src/lib/lex/findings");
+  const found = await executeLexTool("find_acts", { number: "477", date: "18.09.2023" });
+  assert.match(found, /id 6612635/); assert.ok(!/id 6612637/.test(found), "языковые версии должны схлопываться");
+  const got = await executeLexTool("get_act", { id: "8000001" });
+  assert.match(got, /утративший силу с 26\.02\.2026/i); assert.match(got, /№ 31/); assert.match(got, /рег\. № МЮ: 3600/);
+  assert.match(await executeLexTool("get_act", { id: "abc" }), /должен быть числом/);
+  assert.match(await executeLexTool("get_act", { id: "999" }), /не найден/);
+  assert.match(await executeLexTool("find_acts", {}), /Укажи/);
+  assert.equal(dedupeLanguages([{ id: "1", title: "a", state: "in_force", extra: "от 01.01.2020 г. № 5" }, { id: "2", title: "b", state: "in_force", extra: "01.01.2020 йилдаги 5-сон" }]).length, 1);
+  // строки из настоящего отчёта зонда (11.12.2026): 4 языковые версии одного акта должны схлопнуться в одну
+  const live = [
+    "Resolution of the Cabinet of Ministers of the Republic of Uzbekistan, от 30.07.2025 г. № 477",
+    "Постановление Кабинета Министров Республики Узбекистан, от 30.07.2025 г. № 477 Дополнительная информация",
+    "Oʻzbekiston Respublikasi Vazirlar Mahkamasining qarori, 30.07.2025 yildagi 477-son Дополнительная информация",
+    "Ўзбекистон Республикаси Вазирлар Маҳкамасининг қарори, 30.07.2025 йилдаги 477-сон Дополнительная информация",
+    "Resolution of the Cabinet of Ministers of the Republic of Uzbekistan, от 18.09.2023 г. № 477",
+  ].map((extra, i) => ({ id: String(i), title: "t", state: "in_force" as const, extra }));
+  assert.equal(dedupeLanguages(live).length, 2, "30.07.2025 и 18.09.2023 — два разных акта");
+  const liveMj = [
+    "Приказ Министра здравоохранения Республики Узбекистан, зарегистрировано 17.01.2025 г., рег. номер 3600",
+    "Ўзбекистон Республикаси Соғлиқни сақлаш вазирининг буйруғи, 17.01.2025 йилда рўйхатдан ўтган, рўйхат рақами 3600",
+    "Oʻzbekiston Respublikasi Sogʻliqni saqlash vazirining buyrugʻi, 17.01.2025 yilda ro‘yxatdan o‘tgan, ro‘yxat raqami 3600",
+  ].map((extra, i) => ({ id: String(i), title: "t", state: "lost_force" as const, extra }));
+  assert.equal(dedupeLanguages(liveMj).length, 1);
+
+  const rf = refFindings([
+    { raw: "a", verdict: "lost_force", lex_id: "1", title: "T", url: "u", detail: "d" },
+    { raw: "b", verdict: "in_force", lex_id: "2", title: "T", url: "u", detail: "Статус: действует" },
+    { raw: "c", verdict: "in_force", lex_id: "3", title: "T", url: "u", detail: "ожидаются изменения с 22.01.2027" },
+    { raw: "d", verdict: "not_found", lex_id: null, title: null, url: null, detail: "x" },
+  ]);
+  assert.deepEqual(rf.map((x) => x.severity), ["critical", "advice", "major"]);
+
   console.log("lex: все проверки на поддельном сервере пройдены");
   await pool.query("delete from lex_cache");
   await pool.end(); server.close();

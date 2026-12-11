@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { query } from "@/lib/db";
 import { askMentor, extractReferences, generateSkeleton, reviewDraft, lexUrl, type ClauseRef } from "@/lib/ai";
-import { verifyReference } from "@/lib/lex/verify";
+import { verifyReference, type RefResult } from "@/lib/lex/verify";
+import { refFindings } from "@/lib/lex/findings";
 import { DOC_TYPES, staticSkeleton } from "@/lib/drafts";
 import { getSettings } from "@/lib/settings";
 
@@ -23,6 +24,23 @@ async function snapshot(draftId: number, content: string, label: string) {
   );
   if (last?.content === content) return; // не плодим одинаковые версии
   await query("insert into draft_versions(draft_id, content, label) values ($1,$2,$3)", [draftId, content, label]);
+}
+
+
+/** Выделить ссылки на акты, проверить по lex.uz и сохранить результат. */
+async function checkRefs(draftId: number, content: string): Promise<RefResult[]> {
+  const refs = await extractReferences(content);
+  await query("delete from ref_checks where draft_id = $1", [draftId]);
+  const results: RefResult[] = [];
+  for (const ref of refs) {
+    const r = await verifyReference(ref);
+    results.push(r);
+    await query(
+      "insert into ref_checks(draft_id, raw, verdict, lex_id, title, url, detail) values ($1,$2,$3,$4,$5,$6,$7)",
+      [draftId, r.raw, r.verdict, r.lex_id, r.title, r.url, r.detail],
+    );
+  }
+  return results;
 }
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : "Неизвестная ошибка");
@@ -79,6 +97,26 @@ export async function runReview(id: number, title: string, content: string) {
         `insert into findings(review_id, severity, quote, problem, suggestion, explanation, basis, norm_clause_id, norm_quote)
          values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
         [rev.id, f.severity, f.quote, f.problem, f.suggestion, f.explanation, f.basis, f.norm_clause_id, f.norm_quote],
+      );
+    }
+    // Проверка ссылок на lex.uz. Её сбой не должен ломать рецензию: сообщаем о нём отдельным замечанием.
+    let refNote: string | null = null;
+    try {
+      const results = await checkRefs(id, d.content);
+      for (const f of refFindings(results)) {
+        await query(
+          `insert into findings(review_id, severity, quote, problem, explanation, basis, source_label, source_url)
+           values ($1,$2,$3,$4,$5,'lex',$6,$7)`,
+          [rev.id, f.severity, f.quote, f.problem, f.explanation, f.label, f.url],
+        );
+      }
+    } catch (e) {
+      refNote = msg(e);
+    }
+    if (refNote) {
+      await query(
+        `insert into findings(review_id, severity, problem, explanation, basis) values ($1,'advice',$2,$3,'opinion')`,
+        [rev.id, "Ссылки на другие акты не проверены по lex.uz", refNote],
       );
     }
     revalidatePath(`/drafts/${id}`);
@@ -158,17 +196,9 @@ export async function askMentorAction(draftId: number, content: string, question
 export async function runRefChecks(draftId: number, title: string, content: string) {
   try {
     await saveDraft(draftId, title, content);
-    const refs = await extractReferences(content);
-    await query("delete from ref_checks where draft_id = $1", [draftId]);
-    for (const ref of refs) {
-      const r = await verifyReference(ref);
-      await query(
-        "insert into ref_checks(draft_id, raw, verdict, lex_id, title, url, detail) values ($1,$2,$3,$4,$5,$6,$7)",
-        [draftId, r.raw, r.verdict, r.lex_id, r.title, r.url, r.detail],
-      );
-    }
+    const results = await checkRefs(draftId, content);
     revalidatePath(`/drafts/${draftId}`);
-    return { ok: true as const, count: refs.length };
+    return { ok: true as const, count: results.length };
   } catch (e) {
     return { error: msg(e) };
   }

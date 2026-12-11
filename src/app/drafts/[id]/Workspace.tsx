@@ -273,6 +273,8 @@ function FindingCard(props: {
         <span className={`rounded-full px-2 py-0.5 text-xs ${sev.cls}`}>{sev.label}</span>
         {f.basis === "norm" ? (
           <span className="text-xs text-emerald-700">есть опора в норме</span>
+        ) : f.basis === "lex" ? (
+          <span className="text-xs text-emerald-700">проверено по lex.uz</span>
         ) : (
           <span className="text-xs text-stone-500">мнение, не норма</span>
         )}
@@ -285,6 +287,9 @@ function FindingCard(props: {
         </button>
       )}
       {f.explanation && <p className="mt-2 text-stone-600">{f.explanation}</p>}
+      {f.basis === "lex" && f.norm?.url && (
+        <a href={f.norm.url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs text-sky-700 underline">открыть акт на lex.uz</a>
+      )}
       {f.norm && f.norm_quote && (
         <blockquote className="mt-2 border-l-2 border-emerald-600 pl-3 text-xs text-stone-600">
           «{f.norm_quote}»
@@ -322,7 +327,7 @@ function FindingCard(props: {
           onClick={() => start(() => props.onReject())}
           className="rounded-lg border border-stone-300 px-3 py-1.5 text-xs hover:bg-stone-100"
         >
-          Отклонить
+          {f.suggestion === null ? "Принято к сведению" : "Отклонить"}
         </button>
       </div>
     </article>
