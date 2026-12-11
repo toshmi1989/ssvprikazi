@@ -18,6 +18,16 @@ export async function saveSettings(formData: FormData) {
   if (light && MODEL_OPTIONS.some((m) => m.id === light)) await setSetting("light_model", light);
   const depth = String(formData.get("depth") ?? "");
   if (DEPTH_OPTIONS.some((d) => d.id === depth)) await setSetting("depth", depth);
+  // цены моделей (USD за 1 млн токенов)
+  const prices: Record<string, { in: number; out: number }> = {};
+  for (const [k, v] of formData.entries()) {
+    const m = /^price_in:(.+)$/.exec(k);
+    if (!m) continue;
+    const pin = Number(String(v).replace(",", "."));
+    const pout = Number(String(formData.get(`price_out:${m[1]}`) ?? "").replace(",", "."));
+    if (pin > 0 && pout > 0 && pin < 10000 && pout < 10000) prices[m[1]] = { in: pin, out: pout };
+  }
+  await setSetting("prices", JSON.stringify(prices));
   revalidatePath("/settings");
   revalidatePath("/");
 }

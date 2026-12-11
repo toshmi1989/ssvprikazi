@@ -24,7 +24,8 @@ export class AiNotConfigured extends Error {
 
 /** Сообщение о ходе работы: показывается пользователю в строке состояния. */
 export type Emit = (e: { step: string; detail?: string; chars?: number; found?: number }) => void;
-export type Ctx = { emit: Emit; signal?: AbortSignal };
+export type UsageEntry = { model: string; input: number; output: number; cacheRead: number; cacheWrite: number };
+export type Ctx = { emit: Emit; signal?: AbortSignal; onUsage?: (u: UsageEntry) => void };
 export const noCtx: Ctx = { emit: () => {} };
 
 async function client() {
@@ -34,8 +35,9 @@ async function client() {
 }
 
 type Usage = { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null };
-async function logUsage(kind: string, model: string, u: Usage | undefined) {
+async function logUsage(kind: string, model: string, u: Usage | undefined, ctx?: Ctx) {
   if (!u) return;
+  ctx?.onUsage?.({ model, input: u.input_tokens ?? 0, output: u.output_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 });
   try {
     await query(
       "insert into usage_log(kind, model, input_tokens, output_tokens, cache_read, cache_write) values ($1,$2,$3,$4,$5,$6)",
@@ -83,7 +85,7 @@ async function callTool(
       onProgress?.(snap, chars);
     });
     const res = await stream.finalMessage();
-    await logUsage(p.kind, p.model, res.usage);
+    await logUsage(p.kind, p.model, res.usage, ctx);
     return res;
   };
   const first: Anthropic.MessageParam[] = [{ role: "user", content: p.user }];
@@ -194,7 +196,7 @@ async function withLexTools(
       ctx.emit({ step: "Матнни ёзяпман", chars });
     });
     const res = await stream.finalMessage();
-    await logUsage(kind, model, res.usage);
+    await logUsage(kind, model, res.usage, ctx);
     return res;
   };
   for (let t = 0; t < maxTurns; t++) {
@@ -283,6 +285,7 @@ const FINDINGS_TOOL = {
       summary: { type: "string", description: "Муаллиф учун хулоса: 2-4 жумла, ўзбек тилида (кирилл), умумий баҳо ва асосий устувор вазифа" },
       findings: {
         type: "array",
+        maxItems: 8,
         items: {
           type: "object",
           properties: {
@@ -324,7 +327,7 @@ export async function reviewDraft(draft: { title: string; doc_type: string; cont
     {
       model,
       kind: "review",
-      max_tokens: 8000,
+      max_tokens: 5000,
       system: [cached(MENTOR + note)],
       tool: FINDINGS_TOOL,
       // порядок важен для кеша: сначала справочник (стабилен между проверками), затем проект
@@ -335,7 +338,8 @@ export async function reviewDraft(draft: { title: string; doc_type: string; cont
           text:
             `Вид документа: ${docTypeLabel(draft.doc_type)}\nНазвание: ${draft.title}\n\n=== ПРОЕКТ ===\n${draft.content}\n\n` +
             "Проверь проект: структура и реквизиты, юридико-техническое оформление, формулировки, соответствие приведённым нормам. " +
-            "Давай только замечания, которые действительно нужны; не повторяйся. Сначала самые важные.",
+            "Давай только замечания, которые действительно нужны, не более 8, самые важные первыми; не повторяйся и не дели одну проблему на несколько замечаний. " +
+            "Пояснение (explanation) — не длиннее двух предложений. Поле suggestion заполняй только когда есть конкретная готовая формулировка; не повторяй в нём весь пункт, если меняется одна фраза. Итог (summary) — 2–3 предложения.",
         },
       ],
     },
@@ -375,7 +379,7 @@ export async function askMentor(
     ai,
     model,
     MENTOR +
-      " Отвечай коротко и по делу. Когда опираешься на норму из приведённых абзацев, ставь метку [C<id>] сразу после утверждения. Если нужной нормы среди абзацев нет, так и скажи. " +
+      " Отвечай коротко и по делу: не длиннее 150 слов. Когда опираешься на норму из приведённых абзацев, ставь метку [C<id>] сразу после утверждения. Если нужной нормы среди абзацев нет, так и скажи. " +
       (opts.lex ? LEX_RULES : " Доступа к lex.uz в этом ответе нет: если для ответа нужно проверить акт, посоветуй включить переключатель «lex.uz дан излаш» и спросить ещё раз."),
     {
       cached: `Вид документа: ${docTypeLabel(draft.doc_type)}\n\n=== РЕГУЛЯТОРИКА ===\n${renderClauses(clauses, dp.clauseChars)}\n\n=== ПРОЕКТ (текущий) ===\n${draft.content.slice(0, 12000)}`,
@@ -384,7 +388,7 @@ export async function askMentor(
           ? "=== ПРЕДЫДУЩИЙ РАЗГОВОР (для контекста) ===\n" + opts.history.map((h) => `Вопрос: ${h.q}\nОтвет: ${h.a.slice(0, 600)}`).join("\n\n") + "\n\n"
           : "") + `=== ВОПРОС ===\n${question}`,
     },
-    2500,
+    1200,
     "mentor",
     ctx,
     opts.lex ? 4 : 1,

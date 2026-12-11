@@ -1,6 +1,8 @@
 import { requireAuth } from "@/lib/auth";
 import { createDraftJob, errMsg, mentorJob, refsJob, reviewJob } from "@/lib/jobs";
-import type { Ctx } from "@/lib/ai";
+import type { Ctx, UsageEntry } from "@/lib/ai";
+import { getSettings } from "@/lib/settings";
+import { costUsd } from "@/lib/cost";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -35,7 +37,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ kind: string }
           // клиент ушёл
         }
       };
-      const jobCtx: Ctx = { signal: req.signal, emit: (e) => send({ type: "step", ...e }) };
+      const used: UsageEntry[] = [];
+      const jobCtx: Ctx = { signal: req.signal, emit: (e) => send({ type: "step", ...e }), onUsage: (u) => used.push(u) };
       try {
         let result: unknown;
         if (kind === "create") {
@@ -61,7 +64,14 @@ export async function POST(req: Request, ctx: { params: Promise<{ kind: string }
         } else {
           throw new Error("Номаълум амал");
         }
-        send({ type: "done", result });
+        const { prices } = await getSettings();
+        let usd: number | null = 0;
+        for (const u of used) {
+          const c = costUsd(u, prices[u.model]);
+          usd = usd === null || c === null ? null : usd + c;
+        }
+        const tokens = used.reduce((a, u) => ({ input: a.input + u.input, output: a.output + u.output, cacheRead: a.cacheRead + u.cacheRead, cacheWrite: a.cacheWrite + u.cacheWrite }), { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+        send({ type: "done", result, cost: used.length ? { usd, tokens } : null });
       } catch (e) {
         send({ type: "error", message: errMsg(e) });
       } finally {

@@ -1,4 +1,5 @@
 import { query } from "./db";
+import type { Prices } from "./cost";
 
 export type Depth = "economy" | "standard" | "deep";
 
@@ -9,6 +10,8 @@ export type PlatformSettings = {
   lightModel: string;
   /** Сколько регуляторики передавать модели: меньше — дешевле, больше — внимательнее */
   depth: Depth;
+  /** Цены за 1 млн токенов (USD), вводятся пользователем: расход считается по ним */
+  prices: Prices;
 };
 
 export const DEFAULT_LIGHT_MODEL = "claude-haiku-5-5";
@@ -39,6 +42,7 @@ export async function getSettings(): Promise<PlatformSettings> {
     model: map.model || DEFAULT_MODEL,
     lightModel: map.light_model || DEFAULT_LIGHT_MODEL,
     depth,
+    prices: parsePrices(map.prices),
   };
 }
 
@@ -53,4 +57,13 @@ export async function setSetting(key: string, value: string) {
 export function maskKey(key: string) {
   if (!key) return "";
   return key.length <= 12 ? "••••" : `${key.slice(0, 7)}••••••${key.slice(-4)}`;
+}
+
+function parsePrices(raw: string | undefined): Prices {
+  try {
+    const o = JSON.parse(raw ?? "{}") as Prices;
+    return o && typeof o === "object" ? o : {};
+  } catch {
+    return {};
+  }
 }

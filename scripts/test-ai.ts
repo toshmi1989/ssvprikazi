@@ -120,6 +120,18 @@ async function main() {
   const [u] = await query<{ n: string; cr: string }>("select count(*) n, sum(cache_read) cr from usage_log");
   assert.ok(Number(u.n) >= 5 && Number(u.cr) > 0);
 
+  // стоимость: 1000 вход + 800 из кеша + 50 выход при цене 3/15 за млн
+  const { costUsd } = await import("../src/lib/cost");
+  const c = costUsd({ input: 1000, output: 50, cacheRead: 800, cacheWrite: 0 }, { in: 3, out: 15 })!;
+  assert.ok(Math.abs(c - (1000 * 3 + 800 * 0.3 + 50 * 15) / 1e6) < 1e-12);
+  assert.equal(costUsd({ input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, undefined), null);
+  const seen: any[] = [];
+  mode = "reject_force";
+  await extractReferences("В соответствии с приказом №31 от 03.01.2025 г.", { emit: () => {}, onUsage: (u) => seen.push(u) });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].model, "claude-haiku-5-5");
+  assert.equal(seen[0].cacheRead, 800);
+
   assert.equal(stripMarkdown("**а** б"), "а б");
   console.log("ИИ: все проверки пройдены");
   await closeDb();

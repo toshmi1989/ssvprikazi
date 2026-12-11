@@ -2,11 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Orb } from "./Orb";
+import { fmtUsd } from "@/lib/cost";
+
+export type JobCost = { usd: number | null; tokens: { input: number; output: number; cacheRead: number; cacheWrite: number } } | null;
 
 export type JobStep = { label: string; detail?: string; chars?: number; found?: number; done: boolean };
 type Event =
   | { type: "step"; step: string; detail?: string; chars?: number; found?: number }
-  | { type: "done"; result: unknown }
+  | { type: "done"; result: unknown; cost?: JobCost }
   | { type: "error"; message: string };
 
 /** Запуск долгой операции на сервере с потоком сообщений о ходе работы. */
@@ -15,6 +18,7 @@ export function useJob() {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
+  const [cost, setCost] = useState<JobCost>(null);
   const abort = useRef<AbortController | null>(null);
   const started = useRef(0);
 
@@ -28,6 +32,7 @@ export function useJob() {
     setSteps([]);
     setError(null);
     setElapsed(0);
+    setCost(null);
     setRunning(true);
     started.current = Date.now();
     const ac = new AbortController();
@@ -44,6 +49,7 @@ export function useJob() {
         });
       } else if (ev.type === "done") {
         result = ev.result as T;
+        setCost(ev.cost ?? null);
         setSteps((prev) => prev.map((s) => ({ ...s, done: true })));
       } else {
         setError(ev.message);
@@ -87,10 +93,16 @@ export function useJob() {
 
   const cancel = useCallback(() => abort.current?.abort(), []);
   const reset = useCallback(() => { setSteps([]); setError(null); }, []);
-  return { steps, running, error, elapsed, run, cancel, reset };
+  return { steps, running, error, elapsed, cost, run, cancel, reset };
 }
 
 export type Job = ReturnType<typeof useJob>;
+
+function costLabel(c: JobCost) {
+  if (!c) return "";
+  if (c.usd === null) return `${(c.tokens.input + c.tokens.cacheRead + c.tokens.cacheWrite + c.tokens.output).toLocaleString("ru")} токен (нарх Созламаларда киритилмаган)`;
+  return `харажат ≈ ${fmtUsd(c.usd)}`;
+}
 
 const WAIT_HINTS = ["Матнни ўқияпман", "Меъёрлар билан солиштиряпман", "Ибораларни тарозига солаяпман", "Асосларни излаяпман", "Деярли тайёр"];
 
@@ -111,7 +123,7 @@ export function JobProgress({ job, title }: { job: Job; title?: string }) {
   if (finished && !open) {
     return (
       <button type="button" onClick={() => setOpen(true)} className="animate-fade-in flex w-full items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-left text-xs text-emerald-800 transition-colors hover:bg-emerald-100">
-        <span className="animate-pop">✓</span> Маслаҳатчи иши тугади · {job.elapsed} с <span className="ml-auto text-emerald-600">қадамларни кўрсатиш</span>
+        <span className="animate-pop">✓</span> Маслаҳатчи иши тугади · {job.elapsed} с{costLabel(job.cost) ? ` · ${costLabel(job.cost)}` : ""} <span className="ml-auto text-emerald-600">қадамларни кўрсатиш</span>
       </button>
     );
   }
