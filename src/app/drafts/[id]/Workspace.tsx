@@ -199,6 +199,11 @@ export function Workspace(props: {
           <a href={`/drafts/${draft.id}/export`} className="rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-sm transition-all hover:border-brand-300 hover:bg-brand-50">
             DOCX юклаб олиш
           </a>
+          {pending.length > 0 && (
+            <a href={`/drafts/${draft.id}/export?comments=1`} title="Очиқ изоҳлар Word изоҳлари сифатида тегишли сўзларга боғланади" className="rounded-xl border border-brand-300 bg-brand-50 px-4 py-2.5 text-sm transition-all hover:bg-brand-100">
+              DOCX изоҳлар билан ({pending.length})
+            </a>
+          )}
           <button
             onClick={() => { if (confirm("Лойиҳани тарихи билан ўчирасизми?")) deleteDraft(draft.id); }}
             className="ml-auto text-xs text-stone-400 hover:text-red-700 transition-colors"

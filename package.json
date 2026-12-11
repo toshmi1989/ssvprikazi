@@ -13,6 +13,7 @@
     "test:ai": "tsx scripts/test-ai.ts",
     "test:structure": "tsx scripts/test-structure.ts",
     "test:edit": "tsx scripts/test-edit.ts",
+    "test:docx": "tsx scripts/test-docx.ts",
     "lex:probe": "tsx scripts/lex-probe.ts"
   },
   "dependencies": {
