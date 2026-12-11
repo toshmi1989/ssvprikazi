@@ -24,6 +24,15 @@ export const DEPTH_OPTIONS: { id: Depth; label: string; hint: string; cap: numbe
 
 export const DEFAULT_MODEL = "claude-sonnet-5-5";
 
+/** Нархлар (USD / 1 млн токен) — Anthropic нархномаси бўйича (2026-11). Фойдаланувчи киритган нарх устун туради. */
+export const DEFAULT_PRICES: Prices = {
+  "claude-fable-5-2": { in: 8, out: 40 },
+  "claude-opus-5-5": { in: 4, out: 20 },
+  "claude-sonnet-5-5": { in: 2, out: 10 },
+  // 100 минг токенгача бўлган сўровлар учун (ундан узунига $0.50 / $2.50)
+  "claude-haiku-5-5": { in: 0.1, out: 0.5 },
+};
+
 // Модели, из которых можно выбрать в настройках
 export const MODEL_OPTIONS = [
   { id: "claude-fable-5-2", label: "Claude Fable 5.2 — энг кучли" },
@@ -42,7 +51,7 @@ export async function getSettings(): Promise<PlatformSettings> {
     model: map.model || DEFAULT_MODEL,
     lightModel: map.light_model || DEFAULT_LIGHT_MODEL,
     depth,
-    prices: parsePrices(map.prices),
+    prices: { ...DEFAULT_PRICES, ...parsePrices(map.prices) },
   };
 }
 

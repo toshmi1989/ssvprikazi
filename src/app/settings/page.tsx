@@ -86,7 +86,7 @@ export default async function SettingsPage() {
         <fieldset>
           <legend className="text-sm font-medium">Нархлар (1 млн токен учун, АҚШ доллари)</legend>
           <p className="mt-1 text-xs text-stone-500">
-            Харажат пулда ҳисобланиши учун Anthropic нархномасидаги нархларни киритинг. Кешдан ўқиш кириш нархининг {CACHE_READ_X * 100}%, кешга ёзиш {CACHE_WRITE_X * 100}% деб ҳисобланади.
+            Нархлар Anthropic нархномаси бўйича аввалдан киритилган (Haiku — 100 минг токенгача сўровлар учун). Ўзгарган бўлса, шу ерда тузатинг. Кешдан ўқиш кириш нархининг {CACHE_READ_X * 100}%, кешга ёзиш {CACHE_WRITE_X * 100}% деб ҳисобланади.
           </p>
           <div className="mt-2 overflow-hidden rounded-xl border border-stone-200 bg-white">
             <div className="grid grid-cols-[1fr_6rem_6rem] gap-2 border-b border-stone-200 bg-stone-50 px-3 py-1.5 text-xs text-stone-500">
