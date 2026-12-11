@@ -1,0 +1,239 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { query } from "./db";
+import { getSettings } from "./settings";
+import { docTypeLabel, docTypeUz, isNormative } from "./drafts";
+
+export type ClauseRef = {
+  id: number;
+  short_name: string;
+  heading_path: string | null;
+  number: string | null;
+  text: string;
+  anchor_id: string | null;
+  lex_doc_id: string | null;
+  edition_note: string | null;
+};
+
+export class AiNotConfigured extends Error {
+  constructor() {
+    super("ИИ не подключён: добавьте API-ключ в настройках.");
+  }
+}
+
+async function client() {
+  const s = await getSettings();
+  if (!s.apiKey) throw new AiNotConfigured();
+  return { ai: new Anthropic({ apiKey: s.apiKey }), model: s.model };
+}
+
+const norm = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+
+export function lexUrl(c: Pick<ClauseRef, "lex_doc_id" | "anchor_id">) {
+  return c.lex_doc_id && c.anchor_id ? `https://lex.uz/docs/${c.lex_doc_id}#${c.anchor_id}` : null;
+}
+
+/** Подбор самых близких абзацев регуляторики по тексту (триграммное сходство). */
+export async function retrieve(texts: string[], perText = 3, cap = 70): Promise<ClauseRef[]> {
+  const seen = new Map<number, ClauseRef>();
+  for (const t of texts) {
+    const probe = t.slice(0, 400).trim();
+    if (probe.length < 15) continue;
+    const rows = await query<ClauseRef>(
+      `select c.id, d.short_name, c.heading_path, c.number, c.text, c.anchor_id, d.lex_doc_id, d.edition_note
+       from clauses c join documents d on d.id = c.document_id
+       where d.is_active and not c.is_note and length(c.text) > 25
+       order by similarity(c.text, $1) desc limit $2`,
+      [probe, perText],
+    );
+    for (const r of rows) if (!seen.has(r.id)) seen.set(r.id, r);
+    if (seen.size >= cap) break;
+  }
+  return [...seen.values()].slice(0, cap);
+}
+
+async function typeGuidance(type: string): Promise<ClauseRef[]> {
+  const kw = docTypeUz(type);
+  if (!kw) return [];
+  return query<ClauseRef>(
+    `select c.id, d.short_name, c.heading_path, c.number, c.text, c.anchor_id, d.lex_doc_id, d.edition_note
+     from clauses c join documents d on d.id = c.document_id
+     where d.is_active and not c.is_note and length(c.text) > 25
+     order by similarity(c.text, $1) desc limit 8`,
+    [kw],
+  );
+}
+
+function renderClauses(cl: ClauseRef[]) {
+  return cl
+    .map((c) => `[C${c.id}] ${c.short_name}${c.heading_path ? " › " + c.heading_path : ""}\n${c.text.slice(0, 1200)}`)
+    .join("\n\n");
+}
+
+const MENTOR =
+  "Ты — наставник и рецензент проектов приказов и нормативно-правовых актов Республики Узбекистан. " +
+  "Пользователь — один человек, он сам принимает все решения. Объясняй просто и по делу, как опытный коллега: что не так, почему, как исправить. " +
+  "Тексты норм и проектов — на узбекском (кириллица); свои пояснения пиши по-русски, а предлагаемые формулировки — на языке проекта. " +
+  "Опирайся ТОЛЬКО на приведённые ниже абзацы регуляторики с метками [C<id>]. Никогда не выдумывай нормы, номера пунктов и цитаты. " +
+  "Если опоры в приведённых абзацах нет, прямо скажи, что это твоё мнение, а не норма.";
+
+export type RawFinding = {
+  severity: "critical" | "major" | "minor" | "advice";
+  quote?: string;
+  problem: string;
+  explanation?: string;
+  suggestion?: string;
+  clause_id?: number;
+  norm_quote?: string;
+};
+
+export type CheckedFinding = {
+  severity: RawFinding["severity"];
+  quote: string | null;
+  problem: string;
+  explanation: string | null;
+  suggestion: string | null;
+  basis: "norm" | "opinion";
+  norm_clause_id: number | null;
+  norm_quote: string | null;
+};
+
+/**
+ * Защита от «выдуманных» ссылок: фрагмент проекта должен быть в проекте дословно,
+ * цитата нормы — дословно в указанном абзаце. Иначе замечание становится «мнением».
+ */
+export function validateFindings(raw: RawFinding[], draft: string, clauses: Pick<ClauseRef, "id" | "text">[]): CheckedFinding[] {
+  const byId = new Map(clauses.map((c) => [c.id, c.text]));
+  return raw.map((f) => {
+    const quote = f.quote && draft.includes(f.quote) ? f.quote : null; // только дословный фрагмент можно подсветить и заменить
+    const clauseText = f.clause_id != null ? byId.get(f.clause_id) : undefined;
+    const normOk = !!(clauseText && f.norm_quote && norm(clauseText).includes(norm(f.norm_quote)));
+    return {
+      severity: f.severity,
+      quote: quote || null,
+      problem: f.problem,
+      explanation: f.explanation ?? null,
+      suggestion: f.suggestion ?? null,
+      basis: normOk ? "norm" : "opinion",
+      norm_clause_id: normOk ? (f.clause_id as number) : null,
+      norm_quote: normOk ? (f.norm_quote as string) : null,
+    };
+  });
+}
+
+const FINDINGS_TOOL = {
+  name: "report_review",
+  description: "Сообщить результат рецензии проекта",
+  input_schema: {
+    type: "object" as const,
+    properties: {
+      summary: { type: "string", description: "Итог для автора: 2-4 предложения, по-русски, с оценкой и главным приоритетом" },
+      findings: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            severity: { type: "string", enum: ["critical", "major", "minor", "advice"] },
+            quote: { type: "string", description: "Дословный фрагмент проекта (до 300 знаков). Пусто, если речь об отсутствующем элементе" },
+            problem: { type: "string", description: "Что не так, одним-двумя предложениями" },
+            explanation: { type: "string", description: "Почему это важно, как сказал бы наставник" },
+            suggestion: { type: "string", description: "Готовая формулировка вместо фрагмента (или текст для добавления, если quote пуст)" },
+            clause_id: { type: "integer", description: "Число из метки [C<id>] нормы-основания; не указывай, если опоры нет" },
+            norm_quote: { type: "string", description: "Дословная цитата из этого абзаца нормы" },
+          },
+          required: ["severity", "problem"],
+        },
+      },
+    },
+    required: ["summary", "findings"],
+  },
+};
+
+export async function reviewDraft(draft: { title: string; doc_type: string; content: string }) {
+  const { ai, model } = await client();
+  const paragraphs = draft.content.split(/\n+/).map((p) => p.trim()).filter((p) => p.length > 20).slice(0, 40);
+  const [near, guide] = await Promise.all([retrieve(paragraphs), typeGuidance(draft.doc_type)]);
+  const map = new Map<number, ClauseRef>();
+  for (const c of [...guide, ...near]) map.set(c.id, c);
+  const clauses = [...map.values()];
+
+  const note = isNormative(draft.doc_type)
+    ? ""
+    : "\nВАЖНО: загруженная регуляторика описывает нормативно-правовые акты, а не этот вид документа. Для кадровых и иных приказов опоры в ней почти нет: бери basis только если норма применима по смыслу, иначе давай замечание как мнение и скажи об этом в итоге.";
+
+  const res = await ai.messages.create({
+    model,
+    max_tokens: 8000,
+    system: MENTOR + note,
+    tools: [FINDINGS_TOOL],
+    tool_choice: { type: "tool", name: FINDINGS_TOOL.name },
+    messages: [
+      {
+        role: "user",
+        content:
+          `Вид документа: ${docTypeLabel(draft.doc_type)}\nНазвание: ${draft.title}\n\n` +
+          `=== ПРОЕКТ ===\n${draft.content}\n\n=== РЕГУЛЯТОРИКА (единственная допустимая опора) ===\n${renderClauses(clauses)}\n\n` +
+          "Проверь проект: структура и реквизиты, юридико-техническое оформление, формулировки, соответствие приведённым нормам. " +
+          "Давай только замечания, которые действительно нужны; не повторяйся. Сначала самые важные.",
+      },
+    ],
+  });
+
+  const block = res.content.find((b) => b.type === "tool_use");
+  if (!block || block.type !== "tool_use") throw new Error("Модель не вернула результат рецензии");
+  const out = block.input as { summary?: string; findings?: RawFinding[] };
+  return {
+    model,
+    summary: out.summary ?? "",
+    findings: validateFindings(out.findings ?? [], draft.content, clauses),
+  };
+}
+
+/** Вопрос наставнику по текущему проекту. */
+export async function askMentor(draft: { title: string; doc_type: string; content: string }, question: string) {
+  const { ai, model } = await client();
+  const [near, guide] = await Promise.all([retrieve([question, ...draft.content.split(/\n+/).slice(0, 6)], 4, 30), typeGuidance(draft.doc_type)]);
+  const map = new Map<number, ClauseRef>();
+  for (const c of [...guide, ...near]) map.set(c.id, c);
+  const clauses = [...map.values()];
+
+  const res = await ai.messages.create({
+    model,
+    max_tokens: 2500,
+    system:
+      MENTOR +
+      " Отвечай коротко. Когда опираешься на норму, ставь метку [C<id>] сразу после утверждения. Если нужной нормы среди абзацев нет, так и скажи.",
+    messages: [
+      {
+        role: "user",
+        content: `Вид документа: ${docTypeLabel(draft.doc_type)}\n\n=== ПРОЕКТ (текущий) ===\n${draft.content.slice(0, 12000)}\n\n=== РЕГУЛЯТОРИКА ===\n${renderClauses(clauses)}\n\n=== ВОПРОС ===\n${question}`,
+      },
+    ],
+  });
+  const answer = res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
+  const cited = new Set([...answer.matchAll(/\[C(\d+)\]/g)].map((m) => Number(m[1])));
+  const sources = clauses.filter((c) => cited.has(c.id));
+  return { answer, sources };
+}
+
+/** Каркас проекта под описание ситуации. */
+export async function generateSkeleton(type: string, brief: string) {
+  const { ai, model } = await client();
+  const [near, guide] = await Promise.all([retrieve([brief], 6, 30), typeGuidance(type)]);
+  const map = new Map<number, ClauseRef>();
+  for (const c of [...guide, ...near]) map.set(c.id, c);
+  const res = await ai.messages.create({
+    model,
+    max_tokens: 4000,
+    system:
+      MENTOR +
+      " Составь каркас проекта документа на узбекском (кириллица): реквизиты, название, преамбула, нумерованные пункты. " +
+      "Неизвестные данные оставляй в квадратных скобках [ ... ]. Не придумывай номера и даты актов. Выведи только текст проекта, без пояснений.",
+    messages: [
+      {
+        role: "user",
+        content: `Вид документа: ${docTypeLabel(type)}\nЧто нужно оформить: ${brief}\n\n=== РЕГУЛЯТОРИКА ===\n${renderClauses([...map.values()])}`,
+      },
+    ],
+  });
+  return res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
+}

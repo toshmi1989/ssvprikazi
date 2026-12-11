@@ -13,7 +13,7 @@ export default async function Home() {
   const steps = [
     { done: Number(docs) > 0, title: "Загрузить регуляторику", text: `${docs} документов, ${paras} абзацев в базе`, href: "/library" },
     { done: !!apiKey, title: "Подключить ИИ", text: apiKey ? `Модель: ${model}` : "Вставьте API-ключ и выберите модель", href: "/settings" },
-    { done: false, title: "Создать первый проект", text: "Наставник проведёт по шагам — скоро", href: null },
+    { done: false, title: "Создать или проверить проект", text: "Наставник подготовит каркас и проверит текст по вашей регуляторике", href: "/drafts" },
   ];
 
   return (

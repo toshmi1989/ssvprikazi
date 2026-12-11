@@ -1,8 +1,8 @@
 import Link from "next/link";
 
-const items = [
+const items: { href: string; label: string; soon?: boolean }[] = [
   { href: "/", label: "Главная" },
-  { href: "/drafts", label: "Проекты", soon: true },
+  { href: "/drafts", label: "Проекты" },
   { href: "/library", label: "Регуляторика" },
   { href: "/settings", label: "Настройки" },
 ];

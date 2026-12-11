@@ -5,9 +5,8 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { parse, HTMLElement } from "node-html-parser";
-import mammoth from "mammoth";
 import { Pool } from "pg";
+import { parseLex, parseDocx, saveDocument } from "../src/lib/regulations";
 
 const DIR = path.join(process.cwd(), "data", "regulations");
 
@@ -63,102 +62,6 @@ const DOCS: Meta[] = [
   },
 ];
 
-const HEADING_CLASSES = new Set(["TEXT_HEADER_DEFAULT", "CLAUSE_DEFAULT", "APPL_BANNER_LANDSCAPE_TITLE", "ACT_TITLE_APPL"]);
-
-type Clause = {
-  anchor_id: string | null;
-  css_class: string | null;
-  heading_path: string;
-  number: string | null;
-  text: string;
-  is_note: boolean;
-};
-
-const NUM_RE = /^(\d+(?:-\d+)?-(?:модда|боб|банд|қисм|илова)|\d+(?:\.\d+)*[.)]|[а-яўқғҳa-z]\))/i;
-
-function numberOf(text: string): string | null {
-  const m = NUM_RE.exec(text.trim());
-  return m ? m[1] : null;
-}
-
-function clean(s: string) {
-  return s.replace(/ /g, " ").replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
-}
-
-function parseLex(html: string): { clauses: Clause[]; lexDocId: string | null } {
-  const root = parse(html);
-  const cont = root.querySelector("#divCont") ?? root;
-
-  // id документа на lex.uz: берём ссылки docs/<id>#<anchor>, где anchor есть среди собственных абзацев файла
-  const own = new Set([...html.matchAll(/<div name="(\d+)" id="\1"/g)].map((m) => m[1]));
-  const counts = new Map<string, number>();
-  for (const m of html.matchAll(/lex\.uz\/docs\/(\d+)#(\d+)/g)) {
-    if (own.has(m[2])) counts.set(m[1], (counts.get(m[1]) ?? 0) + 1);
-  }
-  const lexDocId = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-
-  const clauses: Clause[] = [];
-  let appendix = "";
-  let header = "";
-  let article = "";
-
-  for (const el of cont.childNodes) {
-    if (!(el instanceof HTMLElement)) continue;
-    const cls = el.getAttribute("class") ?? "";
-    const inner = el.querySelector("div[id]");
-    const anchor = inner?.getAttribute("id") ?? null;
-    const text = clean(el.text);
-    if (!text) continue;
-
-    if (cls === "APPL_BANNER_LANDSCAPE_TITLE" || cls === "ACT_TITLE_APPL") {
-      appendix = text;
-      header = "";
-      article = "";
-    } else if (cls === "TEXT_HEADER_DEFAULT") {
-      header = text;
-      article = "";
-    } else if (cls === "CLAUSE_DEFAULT") {
-      article = text;
-    }
-
-    const path = [appendix, header, HEADING_CLASSES.has(cls) && cls === "CLAUSE_DEFAULT" ? "" : article]
-      .filter(Boolean)
-      .map((s) => (s.length > 90 ? s.slice(0, 87) + "…" : s))
-      .join(" › ");
-
-    clauses.push({
-      anchor_id: anchor,
-      css_class: cls,
-      heading_path: path,
-      number: numberOf(text),
-      text,
-      is_note: cls === "CHANGES_ORIGINS",
-    });
-  }
-  return { clauses, lexDocId };
-}
-
-async function parseDocx(file: string): Promise<Clause[]> {
-  const { value } = await mammoth.extractRawText({ path: file });
-  const clauses: Clause[] = [];
-  let header = "";
-  for (const raw of value.split(/\n+/)) {
-    const text = clean(raw);
-    if (!text) continue;
-    const isHeader = /^\d+\.\s+\S/.test(text) && text.length < 120 && !/[;:]$/.test(text);
-    if (isHeader) header = text;
-    clauses.push({
-      anchor_id: null,
-      css_class: isHeader ? "HEADER" : "TEXT",
-      heading_path: header,
-      number: numberOf(text),
-      text,
-      is_note: false,
-    });
-  }
-  return clauses;
-}
-
 async function main() {
   const pool = new Pool({
     connectionString: process.env.DATABASE_URL ?? "postgres://ssv:ssv@localhost:5432/ssvprikazi",
@@ -171,7 +74,7 @@ async function main() {
       console.warn("нет файла:", meta.file);
       continue;
     }
-    let clauses: Clause[];
+    let clauses;
     let lexDocId: string | null = null;
     if (meta.file.endsWith(".docx")) {
       clauses = await parseDocx(file);
@@ -180,37 +83,9 @@ async function main() {
       clauses = r.clauses;
       lexDocId = r.lexDocId;
     }
-
-    const client = await pool.connect();
-    try {
-      await client.query("begin");
-      const d = await client.query(
-        `insert into documents(slug, short_name, title, kind, edition_note, lex_doc_id, source_file)
-         values ($1,$2,$3,$4,$5,$6,$7)
-         on conflict (slug) do update set short_name=excluded.short_name, title=excluded.title,
-           kind=excluded.kind, edition_note=excluded.edition_note, lex_doc_id=excluded.lex_doc_id,
-           source_file=excluded.source_file
-         returning id`,
-        [meta.slug, meta.short_name, meta.title, meta.kind, meta.edition_note, lexDocId, meta.file],
-      );
-      const id = d.rows[0].id as number;
-      await client.query("delete from clauses where document_id = $1", [id]);
-      let seq = 0;
-      for (const c of clauses) {
-        await client.query(
-          `insert into clauses(document_id, seq, anchor_id, css_class, heading_path, number, text, is_note)
-           values ($1,$2,$3,$4,$5,$6,$7,$8)`,
-          [id, seq++, c.anchor_id, c.css_class, c.heading_path, c.number, c.text, c.is_note],
-        );
-      }
-      await client.query("commit");
-      console.log(`${meta.short_name}: ${clauses.length} абзацев, lex id ${lexDocId ?? "—"}`);
-    } catch (e) {
-      await client.query("rollback");
-      throw e;
-    } finally {
-      client.release();
-    }
+    const { file: source_file, ...rest } = meta;
+    const r = await saveDocument(pool, { ...rest, source_file }, clauses, lexDocId);
+    console.log(`${meta.short_name}: ${r.count} абзацев, lex id ${lexDocId ?? "—"}`);
   }
   await pool.end();
 }
