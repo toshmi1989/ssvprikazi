@@ -10,6 +10,11 @@
 
   var $ = function (id) { return document.getElementById(id); };
   var state = { findings: [], draftId: null, busy: false };
+  // Word нинг эски версияларида изоҳ ва кузатув режими API си йўқ («NotImplemented»): шунда фақат белгилаш қиламиз.
+  var HAS_COMMENTS = true;
+  var HAS_TRACKING = true;
+  var stage = "";
+  function supported(ver) { try { return Office.context.requirements.isSetSupported("WordApi", ver); } catch (e) { return true; } }
 
   /* ---------- хотира ---------- */
   function store(key, val) {
@@ -97,6 +102,10 @@
   }
 
   async function removeOldComments() {
+    if (!HAS_COMMENTS) return;
+    try { await removeOldCommentsRaw(); } catch (e) { HAS_COMMENTS = false; }
+  }
+  async function removeOldCommentsRaw() {
     await wordRun(async function (ctx) {
       var cs = ctx.document.body.getComments();
       cs.load("items/content");
@@ -114,6 +123,7 @@
   }
 
   async function removeComment(ctx, id) {
+    if (!HAS_COMMENTS) return;
     var cs = ctx.document.body.getComments();
     cs.load("items/content");
     await ctx.sync();
@@ -128,27 +138,33 @@
     await ctx.sync();
   }
 
-  /** Барча изоҳларни ҳужжатга қўяди. Қайтаради: нечтаси жойига қўйилди. */
+  /** Барча изоҳларни ҳужжатга қўяди. Қайтаради: {placed, commented}. */
   async function placeAll(findings, withHighlight) {
-    var placed = 0;
+    var placed = 0, commented = 0;
     await wordRun(async function (ctx) {
       for (var i = 0; i < findings.length; i++) {
         var f = findings[i];
         f.anchored = false; f.full = false;
         var hit = await locate(ctx, f.quote);
         var range = hit ? hit.range : null;
-        if (!range) {
+        if (range) {
+          f.anchored = true; f.full = hit.full; placed++;
+          if (withHighlight) { try { range.font.highlightColor = HILITE; await ctx.sync(); } catch (e) { /* белгилаш мумкин эмас */ } }
+        } else if (HAS_COMMENTS) {
           range = ctx.document.body.paragraphs.getFirst().getRange("Whole");
-        } else {
-          f.anchored = true; f.full = hit.full;
-          if (withHighlight) range.font.highlightColor = HILITE;
         }
-        range.insertComment((f.anchored ? "" : "(Ҳужжатда аниқ жой топилмади) ") + commentText(f));
-        await ctx.sync();
-        if (f.anchored) placed++;
+        if (HAS_COMMENTS && range) {
+          try {
+            range.insertComment((f.anchored ? "" : "(Ҳужжатда аниқ жой топилмади) ") + commentText(f));
+            await ctx.sync();
+            commented++;
+          } catch (e) {
+            HAS_COMMENTS = false; // бу Word да изоҳ API си ишламайди
+          }
+        }
       }
     });
-    return placed;
+    return { placed: placed, commented: commented };
   }
 
   async function showFinding(f) {
@@ -161,17 +177,21 @@
   async function applySuggestion(f) {
     await wordRun(async function (ctx) {
       var doc = ctx.document;
-      doc.load("changeTrackingMode");
-      await ctx.sync();
-      var prev = doc.changeTrackingMode;
-      doc.changeTrackingMode = Word.ChangeTrackingMode.trackAll; // Word да «Қабул қилиш/Рад этиш» билан ҳал қиласиз
-      await ctx.sync();
+      var prev = null;
+      if (HAS_TRACKING) {
+        try {
+          doc.load("changeTrackingMode");
+          await ctx.sync();
+          prev = doc.changeTrackingMode;
+          doc.changeTrackingMode = Word.ChangeTrackingMode.trackAll; // Word да «Қабул қилиш/Рад этиш» билан ҳал қиласиз
+          await ctx.sync();
+        } catch (e) { HAS_TRACKING = false; prev = null; }
+      }
       var hit = await locate(ctx, f.quote);
       if (!hit || !hit.full) throw new Error("Парча ҳужжатда ўзгарган ёки кўп қаторли: таклифни қўлда қўйинг.");
       hit.range.insertText(f.suggestion, "Replace");
       await ctx.sync();
-      doc.changeTrackingMode = prev;
-      await ctx.sync();
+      if (prev !== null) { doc.changeTrackingMode = prev; await ctx.sync(); }
       try { await removeComment(ctx, f.id); } catch (e) { /* изоҳ аллақачон йўқ */ }
     });
   }
@@ -236,7 +256,10 @@
     el.style.background = "#fef2f2";
     el.style.borderColor = "#fecaca";
     el.style.color = "#991b1b";
-    el.textContent = (e && e.message) || String(e);
+    var code = e && e.code ? " [" + e.code + (stage ? " · " + stage : "") + "]" : (stage ? " [" + stage + "]" : "");
+    var msg = (e && e.message) || String(e);
+    if (e && e.code === "NotImplemented" || msg === "NotImplemented") msg = "Word нинг бу версияси бу функцияни қўллаб-қувватламайди. Word янгироқ версияси (Microsoft 365) керак.";
+    el.textContent = msg + code;
     setTimeout(function () { el.style.cssText = ""; }, 12000);
   }
 
@@ -245,10 +268,10 @@
     setBusy(true);
     $("summary").hidden = true; $("cost").hidden = true;
     try {
-      setStatus("Ҳужжат матнини ўқияпман…", true);
+      stage = "матнни ўқиш"; setStatus("Ҳужжат матнини ўқияпман…", true);
       var text = await getText();
       if (text.trim().length < 30) throw new Error("Ҳужжатда текшириш учун матн етарли эмас.");
-      var res = await api("/api/addin/review", { method: "POST", body: JSON.stringify({ text: text, draft_id: state.draftId, doc_type: $("docType").value, force: !!force }) });
+      stage = "сервер"; var res = await api("/api/addin/review", { method: "POST", body: JSON.stringify({ text: text, draft_id: state.draftId, doc_type: $("docType").value, force: !!force }) });
       if (res.status === 401) { forget(TOKEN_KEY); showSetup("Токен нотўғри. Созламалардан янгисини олинг."); throw new Error("Токен нотўғри."); }
       if (!res.ok || !res.body) throw new Error("Сервер жавоб бермади (" + res.status + ")");
       var reader = res.body.getReader();
@@ -274,10 +297,10 @@
       setDraftId(r.draft_id);
       state.findings = r.findings;
       if ($("putComments").checked) {
-        setStatus("Изоҳларни ҳужжатга қўяпман…", true);
+        stage = "изоҳларни қўйиш"; setStatus("Изоҳларни ҳужжатга қўяпман…", true);
         await removeOldComments();
-        var placed = await placeAll(state.findings, $("highlight").checked);
-        setStatus("Тайёр: " + state.findings.length + " та изоҳ, " + placed + " таси сўзга боғланди.", false);
+        var r2 = await placeAll(state.findings, $("highlight").checked);
+        setStatus("Тайёр: " + state.findings.length + " та фикр, " + r2.placed + " таси сўзга боғланди" + (HAS_COMMENTS ? "." : ". Бу Word да изоҳ қўйиб бўлмайди: сариқ белги ва шу рўйхат ишлатилади."), false);
       } else {
         state.findings.forEach(function (f) { f.anchored = undefined; });
         setStatus("Тайёр: " + state.findings.length + " та очиқ изоҳ.", false);
@@ -354,6 +377,8 @@
     $("setup").hidden = true; $("main").hidden = false;
     if (!meta.aiReady) setStatus("Сунъий ақл уланмаган: платформа Созламаларида калитни киритинг.", false);
     state.draftId = getDraftId();
+    HAS_COMMENTS = supported("1.4");
+    HAS_TRACKING = supported("1.4");
   }
 
   function init() {
