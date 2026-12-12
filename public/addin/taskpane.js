@@ -76,9 +76,36 @@
       var res = body.search(tries[i], { matchCase: true });
       res.load("items");
       await ctx.sync();
-      if (res.items.length > 0) return { range: res.items[0], full: n.full && i === 0 };
+      if (res.items.length > 0) return { range: res.items[0], full: n.full && i === 0, needle: tries[i] };
     }
     return null;
+  }
+
+  var HL_LEN = 80;
+  /** Белгилаш диапазони: цитатанинг фақат бошланиши (абзацни бутунлай бўяб юбормаслик учун). */
+  async function markRange(ctx, hit) {
+    if (!hit.needle || hit.needle.length <= HL_LEN) return hit.range;
+    var cut = hit.needle.slice(0, HL_LEN);
+    var sp = cut.lastIndexOf(" ");
+    if (sp > 30) cut = cut.slice(0, sp);
+    var sub = hit.range.search(cut, { matchCase: true });
+    sub.load("items");
+    await ctx.sync();
+    return sub.items.length ? sub.items[0] : hit.range;
+  }
+
+  async function clearMark(ctx, f) {
+    if (!f.quote) return;
+    var hit = await locate(ctx, f.quote);
+    if (!hit) return;
+    var r = await markRange(ctx, hit);
+    r.font.highlightColor = null;
+    await ctx.sync();
+  }
+
+  async function clearOldMarks(old) {
+    if (!old.length) return;
+    try { await wordRun(async function (ctx) { for (var i = 0; i < old.length; i++) { try { await clearMark(ctx, old[i]); } catch (e) { /* қолдириб кетамиз */ } } }); } catch (e) { /* йўқ */ }
   }
 
   function commentText(f) {
@@ -149,7 +176,7 @@
         var range = hit ? hit.range : null;
         if (range) {
           f.anchored = true; f.full = hit.full; placed++;
-          if (withHighlight) { try { range.font.highlightColor = HILITE; await ctx.sync(); } catch (e) { /* белгилаш мумкин эмас */ } }
+          if (withHighlight) { try { var mr = await markRange(ctx, hit); mr.font.highlightColor = HILITE; await ctx.sync(); } catch (e) { /* белгилаш мумкин эмас */ } }
         } else if (HAS_COMMENTS) {
           range = ctx.document.body.paragraphs.getFirst().getRange("Whole");
         }
@@ -189,7 +216,8 @@
       }
       var hit = await locate(ctx, f.quote);
       if (!hit || !hit.full) throw new Error("Парча ҳужжатда ўзгарган ёки кўп қаторли: таклифни қўлда қўйинг.");
-      hit.range.insertText(f.suggestion, "Replace");
+      var ins = hit.range.insertText(f.suggestion, "Replace");
+      try { ins.font.highlightColor = null; } catch (e) { /* йўқ */ }
       await ctx.sync();
       if (prev !== null) { doc.changeTrackingMode = prev; await ctx.sync(); }
       try { await removeComment(ctx, f.id); } catch (e) { /* изоҳ аллақачон йўқ */ }
@@ -197,7 +225,10 @@
   }
 
   async function dropFinding(f) {
-    await wordRun(async function (ctx) { await removeComment(ctx, f.id); });
+    await wordRun(async function (ctx) {
+      try { await clearMark(ctx, f); } catch (e) { /* белги йўқ */ }
+      await removeComment(ctx, f.id);
+    });
   }
 
   /* ---------- интерфейс ---------- */
@@ -295,10 +326,12 @@
       if (!done) throw new Error("Жавоб тўлиқ келмади. Қайта уриниб кўринг.");
       var r = done.result;
       setDraftId(r.draft_id);
+      var prevFindings = state.findings;
       state.findings = r.findings;
       if ($("putComments").checked) {
         stage = "изоҳларни қўйиш"; setStatus("Изоҳларни ҳужжатга қўяпман…", true);
         await removeOldComments();
+        await clearOldMarks(prevFindings);
         var r2 = await placeAll(state.findings, $("highlight").checked);
         setStatus("Тайёр: " + state.findings.length + " та фикр, " + r2.placed + " таси сўзга боғланди" + (HAS_COMMENTS ? "." : ". Бу Word да изоҳ қўйиб бўлмайди: сариқ белги ва шу рўйхат ишлатилади."), false);
       } else {
