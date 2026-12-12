@@ -34,7 +34,7 @@ export async function GET(req: Request) {
       <Host xsi:type="Document">
         <DesktopFormFactor>
           <ExtensionPoint xsi:type="PrimaryCommandSurface">
-            <OfficeTab id="TabHome">
+            <CustomTab id="Buyruq.Tab">
               <Group id="Buyruq.Group">
                 <Label resid="Group.Label"/>
                 <Icon>${icons("16")}${icons("32")}${icons("80")}</Icon>
@@ -51,7 +51,8 @@ export async function GET(req: Request) {
                   </Action>
                 </Control>
               </Group>
-            </OfficeTab>
+              <Label resid="Tab.Label"/>
+            </CustomTab>
           </ExtensionPoint>
         </DesktopFormFactor>
       </Host>
@@ -66,7 +67,8 @@ export async function GET(req: Request) {
         <bt:Url id="Taskpane.Url" DefaultValue="${base}/addin/taskpane.html"/>
       </bt:Urls>
       <bt:ShortStrings>
-        <bt:String id="Group.Label" DefaultValue="Буйруқ"/>
+        <bt:String id="Tab.Label" DefaultValue="Буйруқ"/>
+        <bt:String id="Group.Label" DefaultValue="Маслаҳатчи"/>
         <bt:String id="Button.Label" DefaultValue="Рецензия"/>
       </bt:ShortStrings>
       <bt:LongStrings>
