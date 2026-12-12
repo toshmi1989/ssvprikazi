@@ -44,6 +44,20 @@ export function parseStructure(text: string): Structure {
   let scope = "main";
   let annexIdx = 0;
 
+  // Заметки до заголовка самого акта («ЎЗБЕКИСТОН … БУЙРУҒИ», «ФАРМОН»…) — не пункты акта: их нумерацию не учитываем
+  let actStart = 0;
+  {
+    let p0 = 0;
+    for (const raw of text.split("\n")) {
+      const t = raw.trim();
+      if (p0 > 0 && t.length > 8 && t.length < 200 && t === t.toLocaleUpperCase("uz") && /(БУЙРУ[ҒГ]И|ФАРМОН|ҚАРОР|ПРИКАЗ|ПОСТАНОВЛЕНИЕ|УКАЗ|BUYRUQ)\s*$/u.test(t)) {
+        if (/^\s*\d+\s*[.)]\s+\S/m.test(text.slice(0, p0))) actStart = p0;
+        break;
+      }
+      p0 += raw.length + 1;
+    }
+  }
+
   let pos = 0;
   for (const raw of text.split("\n")) {
     const lineStart = pos;
@@ -51,6 +65,7 @@ export function parseStructure(text: string): Structure {
     const line = raw.trim();
     if (!line) continue;
     const lead = lineStart + (raw.length - raw.trimStart().length);
+    if (lineStart < actStart) continue;
 
     let m: RegExpMatchArray | null;
     if (line.length < 170 && ((m = line.match(RE_ANNEX_START)) || (m = line.match(RE_ANNEX_END)))) {
