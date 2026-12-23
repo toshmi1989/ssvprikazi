@@ -18,6 +18,9 @@ create table if not exists documents (
   created_at timestamptz not null default now()
 );
 
+-- scope: 'all' — для любых проектов; 'law' — только для законопроектов (не подмешивается в проверку приказов)
+alter table documents add column if not exists scope text not null default 'all';
+
 create table if not exists clauses (
   id serial primary key,
   document_id int not null references documents(id) on delete cascade,

@@ -153,10 +153,24 @@ export async function retrieve(texts: string[], perText = 3, cap = 70): Promise<
   return [...seen.values()].slice(0, cap);
 }
 
+/** Для законопроектов: опорные нормы из документов «только для законов» (регламенты, юридико-технические правила). */
+const LAW_PROBES = [
+  "юридико-техническое оформление законопроекта структура статья глава часть пункт",
+  "требования к проекту закона название преамбула заключительные положения вступление в силу",
+  "внесение законопроекта в Законодательную палату законодательная инициатива",
+  "ссылки на другие акты изменения и дополнения признание утратившим силу",
+  "рассмотрение проекта закона в палате чтения комитет заключение",
+];
+
 export async function typeGuidance(type: string): Promise<ClauseRef[]> {
   const kw = docTypeUz(type);
   if (!kw) return [];
-  return (await nearest(kw, 8)).map(toRef);
+  const base = (await nearest(kw, 8)).map(toRef);
+  if (type !== "law_draft") return base;
+  const out = new Map<number, ClauseRef>();
+  for (const c of base) out.set(c.id, c);
+  for (const p of LAW_PROBES) for (const r of await nearest(p, 5, "law")) out.set(r.id, toRef(r));
+  return [...out.values()];
 }
 
 export function renderClauses(cl: ClauseRef[], chars = 1200) {

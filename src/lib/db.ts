@@ -27,9 +27,10 @@ async function open(): Promise<PGlite> {
   await db.exec(fs.readFileSync(path.join(rootDir(), "db", "schema.sql"), "utf8"));
   // первый запуск: загрузить исходную регуляторику из seed/
   const { rows } = await db.query<{ n: number }>("select count(*)::int as n from documents");
-  if (rows[0].n === 0 && process.env.SEED_ON_EMPTY !== "0") {
+  if (process.env.SEED_ON_EMPTY !== "0") {
+    // пустая база — загружаем всё; иначе только новые документы из seed/ (обновление приложения добавляет регуляторику без ручной загрузки)
     const { seedRegulations } = await import("./seed");
-    await seedRegulations(db, path.join(rootDir(), "seed", "regulations"));
+    await seedRegulations(db, path.join(rootDir(), "seed", "regulations"), () => {}, { onlyMissing: rows[0].n > 0 });
   }
   return db;
 }
