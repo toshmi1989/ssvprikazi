@@ -12,6 +12,8 @@ export type Section = {
   /** Метка для пользователя: «3-банд», «2-боб», «1-илова, 4-банд» */
   label: string;
   title: string;
+  /** «банд» (приказ, қарор) ёки «модда» (қонун лойиҳаси) */
+  unit?: "банд" | "модда";
   start: number;
   end: number;
   /** "main" или id приложения: в приложениях нумерация начинается заново */
@@ -31,13 +33,14 @@ const L = "(?![\\p{L}\\d])";
 const RE_ANNEX_START = new RegExp(`^(?:(\\d+)[-\\s]*)?(?:илова|ilova|приложение)${L}`, "iu");
 const RE_ANNEX_END = new RegExp(`(\\d+)[-\\s]*(?:илова|ilova|приложение)\\s*$`, "iu");
 const RE_CHAPTER = new RegExp(`^(\\d+|[IVXLC]+)[-\\s.]*(?:боб|bob|глава|бўлим|bo'lim|раздел)${L}[\\s.:–—-]*(.*)$`, "iu");
+const RE_ARTICLE = new RegExp(`^(\\d{1,3})-\\s?модда${L}[\\s.:–—-]*(.*)$`, "iu");
 const RE_CLAUSE = /^(\d{1,3})[.)]\s+(?=[\p{L}\[«"“(])/u;
 const RE_SUBCLAUSE = /^(\d{1,3}(?:\.\d{1,3})+)[.)]?\s+(?=[\p{L}\[«"“(])/u;
 
 const short = (s: string, n = 80) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
 
 export function parseStructure(text: string): Structure {
-  type Head = { pos: number; kind: Exclude<SectionKind, "preamble">; number: string | null; title: string };
+  type Head = { pos: number; kind: Exclude<SectionKind, "preamble">; number: string | null; title: string; unit?: "банд" | "модда" };
   const heads: Head[] = [];
   const numbers = new Map<string, Set<string>>();
   const annexNumbers = new Set<string>();
@@ -57,6 +60,9 @@ export function parseStructure(text: string): Structure {
       p0 += raw.length + 1;
     }
   }
+
+  // Қонун лойиҳаси: «1-модда.» сарлавҳалари бор бўлса, моддалар ичидаги «1.» қисмлар банд ҳисобланмайди
+  const articleMode = (text.match(/^\s*\d{1,3}-\s?модда(?![\p{L}\d])/gimu) ?? []).length >= 2;
 
   let pos = 0;
   for (const raw of text.split("\n")) {
@@ -80,6 +86,12 @@ export function parseStructure(text: string): Structure {
       heads.push({ pos: lead, kind: "chapter", number: m[1], title: short(m[2].trim(), 90) });
       continue;
     }
+    if (articleMode && line.length < 250 && (m = line.match(RE_ARTICLE))) {
+      heads.push({ pos: lead, kind: "clause", number: m[1], title: short(m[2].trim(), 70), unit: "модда" });
+      (numbers.get(scope) ?? numbers.set(scope, new Set()).get(scope)!).add(m[1]);
+      continue;
+    }
+    if (articleMode) continue;
     if ((m = line.match(RE_CLAUSE))) {
       heads.push({ pos: lead, kind: "clause", number: m[1], title: short(line.slice(m[0].length).trim(), 70) });
       (numbers.get(scope) ?? numbers.set(scope, new Set()).get(scope)!).add(m[1]);
@@ -122,8 +134,9 @@ export function parseStructure(text: string): Structure {
       chapterLabel = `${h.number}-боб`;
       sections.push({ id, kind: "chapter", number: h.number, label: (curAnexLabel && curScope !== "main" ? curAnexLabel + ", " : "") + chapterLabel, title: h.title, start: h.pos, end, scope: curScope, chapter: null });
     } else {
-      const base = (curScope !== "main" ? curAnexLabel + ", " : "") + `${h.number}-банд`;
-      sections.push({ id: uniq(`${curScope}-c${h.number}`), kind: "clause", number: h.number, label: base, title: h.title, start: h.pos, end, scope: curScope, chapter: curChapter });
+      const unit = h.unit ?? "банд";
+      const base = (curScope !== "main" ? curAnexLabel + ", " : "") + `${h.number}-${unit}`;
+      sections.push({ id: uniq(`${curScope}-c${h.number}`), kind: "clause", number: h.number, label: base, title: h.title, unit, start: h.pos, end, scope: curScope, chapter: curChapter });
     }
   });
 
@@ -147,7 +160,7 @@ export function labelAt(st: Structure, pos: number): string | null {
   if (s.kind === "clause" && s.chapter) {
     const ch = st.sections.find((x) => x.id === s.chapter);
     // в приложении метка главы уже содержит «N-илова», второй раз её не повторяем
-    if (ch) return `${ch.label}, ${s.scope !== "main" ? `${s.number}-банд` : s.label}`;
+    if (ch) return `${ch.label}, ${s.scope !== "main" ? `${s.number}-${s.unit ?? "банд"}` : s.label}`;
   }
   return s.label;
 }
@@ -170,7 +183,7 @@ export type CodeFinding = {
   section_label: string | null;
 };
 
-const ABL: Record<string, string> = { банд: "банддан", боб: "бобдан" };
+const ABL: Record<string, string> = { банд: "банддан", модда: "моддадан", боб: "бобдан" };
 
 const NEAR_OTHER_ACT = /(қонун|қарор|фармон|кодекс|буйруқ|низом|регламент|ҳужжат|закон|постановлени|приказ|положени|указ)[\p{L}]*\s*(?:\(.{0,60}\))?\s*$/iu;
 
@@ -186,7 +199,7 @@ export function structureChecks(text: string, st: Structure = parseStructure(tex
     if (s.kind === "chapter") (groups.get(`h|${s.scope}`) ?? groups.set(`h|${s.scope}`, []).get(`h|${s.scope}`)!).push(s);
   }
   for (const [key, list] of groups) {
-    const noun = key.startsWith("c|") ? "банд" : "боб";
+    const noun = key.startsWith("c|") ? (list[0]?.unit ?? "банд") : "боб";
     let expected = 1;
     const seen = new Set<number>();
     const inAnnex = key.endsWith("|main") === false;
@@ -223,7 +236,11 @@ export function structureChecks(text: string, st: Structure = parseStructure(tex
   const all = new Set<string>();
   for (const set of st.numbers.values()) for (const x of set) all.add(x);
   const flagged = new Set<string>();
-  const refRe = /(\d{1,3}(?:\.\d{1,3})*)-\s?банд[\p{L}]*|(?:пункт[\p{L}]*|п\.)\s*(\d{1,3}(?:\.\d{1,3})*)/giu;
+  const isArt = st.sections.some((x) => x.unit === "модда");
+  const refRe = isArt
+    ? /(\d{1,3})-\s?модда[\p{L}]*()/giu
+    : /(\d{1,3}(?:\.\d{1,3})*)-\s?банд[\p{L}]*|(?:пункт[\p{L}]*|п\.)\s*(\d{1,3}(?:\.\d{1,3})*)/giu;
+  const refNoun = isArt ? "модда" : "банд";
   for (const m of text.matchAll(refRe)) {
     const n = m[1] ?? m[2];
     if (!n || all.has(n) || flagged.has(n)) continue;
@@ -234,8 +251,8 @@ export function structureChecks(text: string, st: Structure = parseStructure(tex
     out.push({
       severity: "major",
       quote: m[0],
-      problem: `${n}-бандга ҳавола бор, лекин лойиҳада бундай рақамли банд йўқ`,
-      explanation: "Агар бу бошқа ҳужжатга ҳавола бўлса, изоҳни эътиборга олманг. Акс ҳолда банд рақамини тузатинг ёки бандни қўшинг.",
+      problem: isArt ? `${n}-моддага ҳавола бор, лекин лойиҳада бундай модда йўқ` : `${n}-бандга ҳавола бор, лекин лойиҳада бундай рақамли банд йўқ`,
+      explanation: `Агар бу бошқа ҳужжатга ҳавола бўлса, изоҳни эътиборга олманг. Акс ҳолда ${refNoun} рақамини тузатинг ёки ${refNoun}ни қўшинг.`,
       section_label: labelAt(st, idx),
     });
   }

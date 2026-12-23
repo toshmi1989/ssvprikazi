@@ -25,13 +25,13 @@ export function numberOutline(items: OutlineItem[]): NumberedItem[] {
 }
 
 /** Режа как текст для модели: она видит номера и может ссылаться на них. */
-export function outlineText(items: OutlineItem[]): string {
+export function outlineText(items: OutlineItem[], unit: "банд" | "модда" = "банд"): string {
   return numberOutline(items)
     .map((it) => {
       if (it.kind === "preamble") return `Реквизитлар ва муқаддима: ${it.title}`;
       if (it.kind === "chapter") return `${it.num}. ${it.title}`;
       if (it.kind === "annex") return `${it.num}: ${it.title}`;
-      return `  ${it.num}-банд: ${it.title}`;
+      return `  ${it.num}-${unit}: ${it.title}`;
     })
     .join("\n");
 }

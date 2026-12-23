@@ -613,6 +613,8 @@ function StructurePanel(props: {
 }) {
   const st = useMemo(() => parseStructure(props.content), [props.content]);
   const cov = useMemo(() => new Map(props.coverage.map((c) => [c.id, c])), [props.coverage]);
+  // Қонун лойиҳасида («N-модда.») тузилмали таҳрир ҳозирча йўқ: у банд форматига мўлжалланган, моддаларни бузиб қўйиши мумкин
+  const isLaw = st.sections.some((x) => x.unit === "модда");
   const [openRegen, setOpenRegen] = useState<string | null>(null);
   const [note, setNote] = useState("");
   // какая строка раскрыта и что в ней делается: правка, добавление, удаление
@@ -647,11 +649,12 @@ function StructurePanel(props: {
           <button type="button" onClick={props.onDismissNotes} className="shrink-0 text-amber-700 underline">ёпиш</button>
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2 text-xs">
+      {isLaw && <div className="rounded-lg bg-stone-100 px-3 py-2 text-xs text-stone-600">Бу — қонун лойиҳаси (моддалар). Моддаларни қўшиш/ўчириш/кўчириш ҳозирча йўқ: матнни «Лойиҳа» ойнасида таҳрирланг. Моддалар рақамлари ва ҳаволалар текширилади.</div>}
+      {!isLaw && <div className="flex flex-wrap items-center gap-2 text-xs">
         <button type="button" disabled={props.undoCount === 0} onClick={props.onUndo} className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 transition-colors hover:border-brand-300 disabled:opacity-40">↶ Бекор қилиш{props.undoCount > 0 ? ` (${props.undoCount})` : ""}</button>
         <button type="button" onClick={() => props.onApply(renumberAll(props.getContent()), "Рақамлар тартибга келтирилди")} className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 transition-colors hover:border-brand-300" title="Қўлда таҳрирдан кейин: тушиб қолган рақамларни тўлдиради, ҳаволаларни янги рақамларга ўтказади">Рақамларни тартибга келтириш</button>
         <button type="button" onClick={() => { setMenu("__end"); setMode("add"); setAddKind("annex"); setAddMode("unit"); setDraftText(""); }} className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 transition-colors hover:border-brand-300">+ Охирига илова</button>
-      </div>
+      </div>}
       {menu === "__end" && mode === "add" && (
         <div className="animate-fade-up rounded-xl border border-brand-200 bg-white p-3">
           <input value={draftText} onChange={(e) => setDraftText(e.target.value)} placeholder="Иловa номи (ихтиёрий)" className="w-full rounded-lg border border-stone-300 px-2 py-1 text-xs" />
@@ -679,7 +682,7 @@ function StructurePanel(props: {
                     {c.norms > 0 && c.best >= 0.08 ? `${c.norms} меъёр` : "таянч йўқ"}
                   </span>
                 )}
-                <button type="button" disabled={props.busy} onClick={() => (menu === sec.id ? close() : open_(sec.id, null))} aria-label="Амаллар" className="shrink-0 rounded-md px-1.5 text-stone-500 transition-colors hover:bg-stone-100 hover:text-brand-700 disabled:opacity-40">⋯</button>
+                {!isLaw && <button type="button" disabled={props.busy} onClick={() => (menu === sec.id ? close() : open_(sec.id, null))} aria-label="Амаллар" className="shrink-0 rounded-md px-1.5 text-stone-500 transition-colors hover:bg-stone-100 hover:text-brand-700 disabled:opacity-40">⋯</button>}
               </div>
               {menu === sec.id && (
                 <div className="animate-fade-up space-y-2 border-t border-stone-100 px-2.5 py-2 text-xs">

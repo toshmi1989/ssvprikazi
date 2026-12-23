@@ -1,5 +1,5 @@
 import { callTool, client, cached, depthOf, renderClauses, retrieve, sourcesLine, stripMarkdown, typeGuidance, withLexTools, LEX_RULES, MENTOR, noCtx, type ClauseRef, type Ctx } from "./ai";
-import { docTypeLabel } from "./drafts";
+import { docTypeLabel, typeNote, unitOfType } from "./drafts";
 import { numberOutline, outlineText, type OutlineItem, type OutlineKind } from "./outline";
 import { mapForAi, parseStructure } from "./structure";
 
@@ -57,7 +57,7 @@ export async function makeOutline(type: string, brief: string, ctx: Ctx = noCtx)
       model,
       kind: "outline",
       max_tokens: 3500,
-      system: [cached(MENTOR)],
+      system: [cached(MENTOR + typeNote(type))],
       tool: OUTLINE_TOOL,
       user: [
         cached(`=== РЕГУЛЯТОРИКА ===\n${renderClauses(clauses, dp.clauseChars)}`),
@@ -85,7 +85,7 @@ export async function makeOutline(type: string, brief: string, ctx: Ctx = noCtx)
 const clean = (t: string) =>
   stripMarkdown(t)
     .replace(/^\s*\d{1,3}\s*[.)]\s+/, "")
-    .replace(/^\s*\d{1,3}-\s*банд[:.]?\s*/i, "")
+    .replace(/^\s*\d{1,3}-\s*(?:банд|модда)[:.]?\s*/i, "")
     .trim();
 
 export async function writeFromOutline(
@@ -108,7 +108,7 @@ export async function writeFromOutline(
   ctx.emit({ step: "Меъёрлар танланди", detail: `${clauses.length} банд (${sourcesLine(clauses)})` });
 
   // этот блок одинаков для всех разделов, поэтому кешируется: каждый следующий раздел читает его по сниженной цене
-  const stable = `Вид документа: ${docTypeLabel(type)}\nНазвание: ${title}\nЧто нужно оформить: ${brief}\n\n=== РЕГУЛЯТОРИКА ===\n${renderClauses(clauses, dp.clauseChars)}\n\n=== ПЛАН ДОКУМЕНТА (с номерами) ===\n${outlineText(items)}`;
+  const stable = `Вид документа: ${docTypeLabel(type)}\nНазвание: ${title}\nЧто нужно оформить: ${brief}\n\n=== РЕГУЛЯТОРИКА ===\n${renderClauses(clauses, dp.clauseChars)}\n\n=== ПЛАН ДОКУМЕНТА (с номерами) ===\n${outlineText(items, unitOfType(type))}`;
 
   const chunks: string[] = [];
   const todo = numbered.filter((i) => i.kind === "preamble" || i.kind === "clause").length;
@@ -118,7 +118,7 @@ export async function writeFromOutline(
     if (it.kind === "chapter") { chunks.push(`${it.num}. ${it.title}`); continue; }
     if (it.kind === "annex") { chunks.push(`${it.num}\n${it.title}`); continue; }
     done++;
-    const label = `Бўлим ${done}/${todo}: ${it.kind === "preamble" ? "реквизитлар ва муқаддима" : `${it.num}-банд, ${it.title}`}`;
+    const label = `Бўлим ${done}/${todo}: ${it.kind === "preamble" ? "реквизитлар ва муқаддима" : `${it.num}-${unitOfType(type)}, ${it.title}`}`;
     const written = chunks.join("\n\n");
     const previous =
       written.length > 9000
@@ -130,12 +130,12 @@ export async function writeFromOutline(
     const text = await withLexTools(
       ai,
       model,
-      MENTOR + WRITER_RULES + (useLex ? LEX_RULES : " Инструментов lex.uz нет: где нужна ссылка на акт, оставь пометку [lex.uz да текширинг]."),
+      MENTOR + typeNote(type) + WRITER_RULES + (useLex ? LEX_RULES : " Инструментов lex.uz нет: где нужна ссылка на акт, оставь пометку [lex.uz да текширинг]."),
       {
         cached: stable,
         tail:
           (previous ? `=== УЖЕ НАПИСАНО ===\n${previous}\n\n` : "") +
-          `=== ПИШИ СЕЙЧАС ===\n${it.kind === "preamble" ? "Реквизиты, название и преамбула документа" : `Пункт ${it.num}`}: ${it.title}\nЗадача: ${it.brief || "по смыслу названия"}`,
+          `=== ПИШИ СЕЙЧАС ===\n${it.kind === "preamble" ? "Реквизиты, название и преамбула документа" : unitOfType(type) === "модда" ? `Статья ${it.num}` : `Пункт ${it.num}`}: ${it.title}\nЗадача: ${it.brief || "по смыслу названия"}`,
       },
       it.kind === "preamble" ? 1500 : 1000,
       "write",
@@ -143,7 +143,7 @@ export async function writeFromOutline(
       useLex ? 4 : 1,
     );
     const body = clean(text);
-    chunks.push(it.kind === "preamble" ? body : `${it.num}. ${body}`);
+    chunks.push(it.kind === "preamble" ? body : unitOfType(type) === "модда" ? `${it.num}-модда. ${it.title}\n${body}` : `${it.num}. ${body}`);
     void idx;
   }
   return chunks.join("\n\n") + "\n";

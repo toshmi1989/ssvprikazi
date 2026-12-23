@@ -4,7 +4,7 @@ import { getSettings, DEPTH_OPTIONS, type Depth } from "./settings";
 import { query } from "./db";
 import { parseStructure, labelAt, mapForAi, type Structure } from "./structure";
 import { similarity, trigrams, loadClauses } from "./clauseIndex";
-import { docTypeLabel, docTypeUz, isNormative } from "./drafts";
+import { docTypeLabel, docTypeUz, isNormative, typeNote } from "./drafts";
 import { LEX_TOOLS, executeLexTool } from "./lex/tools";
 
 export type ClauseRef = {
@@ -389,7 +389,7 @@ export async function reviewDraft(draft: { title: string; doc_type: string; cont
   ctx.emit({ step: "Меъёрлар танланди", detail: `${clauses.length} банд (${sourcesLine(clauses)})` });
 
   const note = isNormative(draft.doc_type)
-    ? ""
+    ? typeNote(draft.doc_type)
     : "\nВАЖНО: загруженная регуляторика описывает нормативно-правовые акты, а не этот вид документа. Для кадровых и иных приказов опоры в ней почти нет: бери basis только если норма применима по смыслу, иначе давай замечание как мнение и скажи об этом в итоге.";
 
   // потолок замечаний растёт с размером документа: длинный проект не должен проверяться «в пол-силы»
@@ -499,6 +499,7 @@ export async function generateSkeleton(type: string, brief: string, ctx: Ctx = n
     ai,
     model,
     MENTOR +
+      typeNote(type) +
       " Составь каркас проекта документа на узбекском (кириллица): реквизиты, название, преамбула, нумерованные пункты. " +
       "Неизвестные данные оставляй в квадратных скобках [ ... ]. Не придумывай номера и даты актов. " +
       "Пиши обычным текстом без markdown: никаких звёздочек, решёток и таблиц. В тексте проекта не должно быть пояснений, предупреждений и сносок от тебя. Если нужно сообщить пользователю замечание (сомнение в номере акта, что проверить, какие допущения сделаны), выведи их ПОСЛЕ проекта отдельным блоком, начав его с отдельной строки «=== ИЗОҲЛАР ===»; весь блок на узбекском (кириллица), коротко." +
