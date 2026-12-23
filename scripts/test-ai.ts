@@ -76,7 +76,7 @@ async function main() {
   const { stripClauseIds } = await import("../src/lib/drafts");
   assert.equal(stripClauseIds("Келишилади (C958, C960). Намунада (C1208, C1235) бор [C12]."), "Келишилади. Намунада бор.");
   assert.equal(stripClauseIds("Матн C958, C960. Бошқа."), "Матн. Бошқа.");
-  const { reviewDraft, generateSkeleton, extractReferences, stripMarkdown, splitNotes } = await import("../src/lib/ai");
+  const { reviewDraft, generateSkeleton, extractReferences, stripMarkdown, splitNotes, fixToolInput } = await import("../src/lib/ai");
   const { query, closeDb } = await import("../src/lib/db");
 
   // 1. модель не принимает принудительный tool_choice
@@ -172,6 +172,16 @@ async function main() {
   assert.equal(seen[0].cacheRead, 800);
 
   assert.equal(stripMarkdown("**а** б"), "а б");
+
+  // массив пришёл строкой / объектом / null — не должно быть «x.map is not a function»
+  const sch = { properties: { summary: { type: "string" }, findings: { type: "array" } } };
+  assert.deepEqual((fixToolInput({ summary: "s", findings: '[{"a":1}]' }, sch) as any).findings, [{ a: 1 }]);
+  assert.deepEqual((fixToolInput({ findings: { a: 1 } }, sch) as any).findings, [{ a: 1 }]);
+  assert.deepEqual((fixToolInput({ findings: { "0": { a: 1 } } }, sch) as any).findings, [{ a: 1 }]);
+  assert.deepEqual((fixToolInput({ findings: "не json" }, sch) as any).findings, []);
+  assert.deepEqual((fixToolInput({ findings: null }, sch) as any).findings, []);
+  assert.deepEqual((fixToolInput({ findings: [1] }, sch) as any).findings, [1]);
+  console.log("fixToolInput: ok");
   console.log("ИИ: все проверки пройдены");
   await closeDb();
   server.close();

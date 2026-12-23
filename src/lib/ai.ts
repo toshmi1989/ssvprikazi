@@ -109,7 +109,27 @@ export async function callTool(
     block = res.content.find((b) => b.type === "tool_use");
   }
   if (!block || block.type !== "tool_use") throw new Error("Модель тузилмали жавоб бермади. Яна уриниб кўринг ёки Созламаларда бошқа модель танланг.");
-  return block.input;
+  return fixToolInput(block.input, p.tool.input_schema as { properties?: Record<string, { type?: string }> });
+}
+
+/**
+ * Модель иногда отдаёт массив строкой с JSON или одним объектом вместо списка («x.map is not a function»).
+ * Приводим поля, объявленные в схеме как array, к настоящему массиву.
+ */
+export function fixToolInput(input: unknown, schema?: { properties?: Record<string, { type?: string }> }): unknown {
+  if (!input || typeof input !== "object") return input;
+  const out = { ...(input as Record<string, unknown>) };
+  for (const [k, def] of Object.entries(schema?.properties ?? {})) {
+    if (def?.type !== "array" || !(k in out)) continue;
+    let v = out[k];
+    if (typeof v === "string") {
+      try { v = JSON.parse(v); } catch { v = []; }
+    }
+    if (v == null) v = [];
+    else if (!Array.isArray(v)) v = typeof v === "object" ? (Object.keys(v as object).every((x) => /^\d+$/.test(x)) ? Object.values(v as object) : [v]) : [];
+    out[k] = v;
+  }
+  return out;
 }
 
 const norm = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
